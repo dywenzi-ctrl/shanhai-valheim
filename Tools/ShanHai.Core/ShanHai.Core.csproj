@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <!-- 严格对齐 Unity 6 的 .NET Standard 2.1 + C# 9.0 编译标准，确保代码零报错直接进入 Unity -->
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <Nullable>disable</Nullable>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\My\Assets\Scripts\Core\**\*.cs" LinkBase="Core" />
+  </ItemGroup>
+</Project>

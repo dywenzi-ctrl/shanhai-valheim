@@ -1,0 +1,56 @@
+# ==========================================
+# 《山海遗梦》Unity 6 + .NET 联合 .gitignore
+# ==========================================
+
+# ---- 仅保留正式工程 My/，忽略早期过渡/空模板目录 ----
+/My project/
+/UnityProject/
+
+# ---- Unity 自动生成缓存与本地临时文件 ----
+[Ll]ibrary/
+[Tt]emp/
+[Oo]bj/
+[Bb]uild/
+[Bb]uilds/
+[Ll]ogs/
+[Uu]ser[Ss]ettings/
+MemoryCaptures/
+Recordings/
+AssetStoreTools/
+Assets/AddressableAssetsData/*/*.bin*
+Assets/StreamingAssets/aa.meta
+Assets/StreamingAssets/aa/*
+*.pidb.meta
+*.pdb.meta
+*.mdb.meta
+sysinfo.txt
+crashlytics-build.properties
+
+# ---- Unity 自动生成的 IDE 解决方案（但必须保留 Tools/ 下的手写 .csproj！）----
+/My/*.csproj
+/My/*.unityproj
+/My/*.sln
+/My/*.suo
+/My/*.tmp
+/My/*.user
+/My/*.userprefs
+/My/.vs/
+/My/.vsconfig
+*.booproj
+*.svd
+*.pdb
+*.mdb
+*.opendb
+*.VC.db
+
+# ---- .NET Tools 构建输出 ----
+Tools/**/bin/
+Tools/**/obj/
+
+# ---- OS 与编辑器杂项 ----
+.DS_Store
+Thumbs.db
+*.tmp
+*.bak
+.idea/
+.vscode/

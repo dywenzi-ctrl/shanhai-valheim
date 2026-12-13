@@ -1,0 +1,404 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using ShanHai.Core.Building;
+using ShanHai.Core.Gameplay;
+using ShanHai.Core.Math;
+using ShanHai.Core.Persistence;
+using ShanHai.Core.World;
+
+namespace ShanHai.Tests
+{
+    /// <summary>
+    /// 《山海遗梦》纯 C# 核心引擎全量自动化单元测试与性能基准套件。
+    /// 覆盖：确定性世界生成、65×65 区块无缝拼接、±8m 增量挖坑、WearNTear 承重与万级性能、
+    /// 轻量化 ZDO 压缩存档与自动清理、三槽膳食/弹反/派系矩阵。
+    /// </summary>
+    internal static class Program
+    {
+        private static int _passed;
+        private static int _failed;
+
+        private static int Main()
+        {
+            Console.OutputEncoding = System.Text.Encoding.UTF8;
+            Console.WriteLine("============================================================");
+            Console.WriteLine("  《山海遗梦》核心引擎层全量自动化测试与性能基准");
+            Console.WriteLine("============================================================");
+
+            Run("1. 种子哈希与世界生成确定性校验", TestWorldDeterminism);
+            Run("2. 中心新手保护、同心圆 6+1 生态与世界边缘瀑布校验", TestBiomesAndEdgeDrop);
+            Run("3. Location 撒点不重叠（每 64m 区块至多 1 个）校验", TestLocationsPlacement);
+            Run("4. 64m 区块 65×65 顶点无缝边界与生成性能基准", TestHeightmapSeamlessAndPerf);
+            Run("5. TerrainDelta 挖坑 ±8m 限幅与稀疏序列化校验", TestTerrainDeltaClampAndSerialization);
+            Run("6. WearNTear 竹木/楠木/青砖/玄铁极限高度与石材禁悬空校验", TestWearNTearMechanics);
+            Run("7. 4m 长柱 vs 2×2m 短柱衰减边界实测对比", TestLongVsShortPillarMath);
+            Run("8. WearNTear 万级建筑节点解算性能基准测试", TestWearNTearTenThousandNodesPerf);
+            Run("9. 轻量化 ZDO 增量存档压缩率与 2 日掉落物清理校验", TestPersistenceAndDropCleanup);
+            Run("10. 三槽膳食衰减、0.25s 弹反、安居度与多派系内斗校验", TestSurvivalAndCombatRules);
+
+            Console.WriteLine("============================================================");
+            Console.WriteLine($"总计：通过 {_passed} 项，失败 {_failed} 项");
+            Console.WriteLine("============================================================");
+            return _failed == 0 ? 0 : 1;
+        }
+
+        private static void Run(string name, Action test)
+        {
+            var sw = Stopwatch.StartNew();
+            try
+            {
+                test();
+                sw.Stop();
+                _passed++;
+                Console.WriteLine($"[PASS] {name} ({sw.ElapsedMilliseconds} ms)");
+            }
+            catch (Exception ex)
+            {
+                sw.Stop();
+                _failed++;
+                Console.WriteLine($"[FAIL] {name} ({sw.ElapsedMilliseconds} ms)");
+                Console.WriteLine($"       原因：{ex.Message}");
+            }
+        }
+
+        private static void Assert(bool condition, string message)
+        {
+            if (!condition)
+            {
+                throw new Exception(message);
+            }
+        }
+
+        private static void TestWorldDeterminism()
+        {
+            var g1 = new WorldGenerator("ShanHai2026");
+            var g2 = new WorldGenerator("ShanHai2026");
+            var g3 = new WorldGenerator("KunLun2026");
+
+            for (int i = -5; i <= 5; i++)
+            {
+                float x = i * 733.5f;
+                float z = -i * 612.25f;
+                float h1 = g1.GetHeightAndBiome(x, z, out BiomeType b1);
+                float h2 = g2.GetHeightAndBiome(x, z, out BiomeType b2);
+                Assert(System.Math.Abs(h1 - h2) < 1e-6f && b1 == b2, "相同种子在不同实例上结果不一致！");
+            }
+
+            Assert(g1.Seed != g3.Seed, "不同种子产生了相同哈希！");
+            Assert(g1.Locations.Count == g2.Locations.Count && g1.Locations.Count > 50,
+                $"预期生成大量确定性 Location，实际为 {g1.Locations.Count}");
+        }
+
+        private static void TestBiomesAndEdgeDrop()
+        {
+            var gen = new WorldGenerator("ShanHai");
+
+            // 原点必须为陆地且为桃源翠野
+            float h0 = gen.GetHeightAndBiome(0f, 0f, out BiomeType b0);
+            Assert(b0 == BiomeType.TaoYuan && h0 > 10f, $"原点应为安全的桃源翠野高地，实际 biome={b0}, h={h0}");
+
+            // 世界尽头 10500m 处应跌入深渊
+            float edgeH = gen.GetHeight(10500f, 0f);
+            Assert(edgeH <= -150f, $"边缘归墟瀑布高度异常：{edgeH}");
+
+            // 全图抽样应覆盖全部 6+1 种中国风生态
+            var seen = new HashSet<BiomeType>();
+            for (int x = -9200; x <= 9200; x += 200)
+            {
+                for (int z = -9200; z <= 9200; z += 200)
+                {
+                    if (x * x + z * z > 9400f * 9400f) continue;
+                    seen.Add(gen.GetBiome(x, z));
+                }
+            }
+
+            Console.WriteLine($"       全图覆盖生态数：{seen.Count}/7 ({string.Join(", ", seen)})");
+            Assert(seen.Count == 7, $"未完整覆盖全部 7 种生态，当前仅覆盖 {seen.Count} 种");
+        }
+
+        private static void TestLocationsPlacement()
+        {
+            var gen = new WorldGenerator("ShanHai");
+            var usedZones = new HashSet<ZoneCoord>();
+            bool hasOriginAltar = false;
+            int bossCount = 0;
+
+            foreach (var loc in gen.Locations)
+            {
+                Assert(usedZones.Add(loc.Zone), $"同一 64m 区块 {loc.Zone} 重复放置了多个 Location！");
+                if (loc.Type == LocationType.JianMuAltar) hasOriginAltar = true;
+                if (loc.Type >= LocationType.BossAltar_T1 && loc.Type <= LocationType.BossAltar_T6) bossCount++;
+            }
+
+            Console.WriteLine($"       共放置 {gen.Locations.Count} 处大型兴趣点（含 {bossCount} 座妖王祭坛、{gen.Rivers.Count} 条河道段）");
+            Assert(hasOriginAltar, "缺少原点建木祭坛！");
+            Assert(bossCount >= 10, $"妖王祭坛数量过少：{bossCount}");
+        }
+
+        private static void TestHeightmapSeamlessAndPerf()
+        {
+            var gen = new WorldGenerator("ShanHai");
+            var hmA = new HeightmapData(new ZoneCoord(0, 0));
+            var hmB = new HeightmapData(new ZoneCoord(1, 0));
+
+            var sw = Stopwatch.StartNew();
+            hmA.Build(gen, null);
+            hmB.Build(gen, null);
+            sw.Stop();
+
+            // 校验区块 (0,0) 右边界 (vx=64) 与区块 (1,0) 左边界 (vx=0) 的 65 个顶点高度 100% 精确重合
+            for (int vz = 0; vz < TerrainDelta.VertsPerSide; vz++)
+            {
+                float hA = hmA.FinalHeights[TerrainDelta.ToIndex(64, vz)];
+                float hB = hmB.FinalHeights[TerrainDelta.ToIndex(0, vz)];
+                Assert(System.Math.Abs(hA - hB) < 1e-5f, $"相邻 64m 区块在 vz={vz} 出现裂缝：{hA} vs {hB}");
+            }
+
+            // 性能基准：连续构建 25 个活跃区块（5×5 活跃圈）
+            var sw25 = Stopwatch.StartNew();
+            for (int x = -2; x <= 2; x++)
+            {
+                for (int z = -2; z <= 2; z++)
+                {
+                    var hm = new HeightmapData(new ZoneCoord(x, z));
+                    hm.Build(gen, null);
+                }
+            }
+            sw25.Stop();
+            Console.WriteLine($"       构建整套 5×5（25 个 64m 区块 = 105,625 顶点）仅耗时：{sw25.ElapsedMilliseconds} ms");
+            Assert(sw25.ElapsedMilliseconds < 2000, $"25 区块构建过慢：{sw25.ElapsedMilliseconds} ms");
+        }
+
+        private static void TestTerrainDeltaClampAndSerialization()
+        {
+            var delta = new TerrainDelta(new ZoneCoord(2, -3));
+            // 故意连续挖深 20 次企图突破 -8m 限制
+            for (int i = 0; i < 20; i++)
+            {
+                delta.ApplyRaiseOrLower(32f, 32f, 4f, -2.5f);
+            }
+            float centerDelta = delta.GetHeightDelta(32, 32);
+            Assert(System.Math.Abs(centerDelta - (-8.0f)) < 1e-4f, $"±8m 硬限幅未生效，实际为 {centerDelta}");
+
+            delta.ApplyPaint(10f, 10f, 3f, TerrainDelta.PaintType.StonePaved);
+            Assert(delta.GetPaint(10, 10) == TerrainDelta.PaintType.StonePaved, "青石板涂色未生效");
+
+            using var ms = new System.IO.MemoryStream();
+            using (var bw = new System.IO.BinaryWriter(ms, System.Text.Encoding.UTF8, true))
+            {
+                delta.Serialize(bw);
+            }
+            long rawBytes = ms.Length;
+            ms.Position = 0;
+            TerrainDelta restored;
+            using (var br = new System.IO.BinaryReader(ms))
+            {
+                restored = TerrainDelta.Deserialize(br);
+            }
+
+            Assert(System.Math.Abs(restored.GetHeightDelta(32, 32) - (-8.0f)) < 0.002f, "反序列化高度精度丢失");
+            Assert(restored.GetPaint(10, 10) == TerrainDelta.PaintType.StonePaved, "反序列化涂色丢失");
+            Console.WriteLine($"       局部挖坑+铺石板稀疏序列化仅占：{rawBytes} 字节");
+        }
+
+        private static void TestWearNTearMechanics()
+        {
+            // 测试 1：竹木垂直柱子（每节 2m）极限高度应落在约 14~18m
+            int woodMaxHeight = MeasureTowerHeight(BuildingMaterial.BambooWood, 2.0f, 20);
+            int ironMaxHeight = MeasureTowerHeight(BuildingMaterial.IronCoreWood, 2.0f, 40);
+            Console.WriteLine($"       2m 阶梯测得极限高度：竹木={woodMaxHeight}m，玄铁榫卯暗骨={ironMaxHeight}m");
+            Assert(woodMaxHeight >= 14 && woodMaxHeight <= 18, $"竹木极限高度偏离预期：{woodMaxHeight}m");
+            Assert(ironMaxHeight >= 46 && ironMaxHeight <= 60, $"玄铁暗骨极限高度偏离预期：{ironMaxHeight}m");
+
+            // 测试 2：青砖石材横向悬空必须坍塌（HorizontalLoss = 1.0）
+            var stoneNodes = new[]
+            {
+                new StructuralNode { PieceId = 1, X = 0, Y = 0, Z = 0, Material = BuildingMaterial.GreenStone, IsGrounded = true },
+                new StructuralNode { PieceId = 2, X = 1.0f, Y = 0, Z = 0, Material = BuildingMaterial.GreenStone, IsGrounded = false }
+            };
+            int collapsed = WearNTearSolver.Solve(stoneNodes, new[] { new StructuralEdge(0, 1) });
+            Assert(collapsed == 1 && stoneNodes[1].ShouldCollapse, "青砖石材横向悬空 1m 应立即崩塌！");
+
+            // 测试 3：木头搭在接地青砖石基上应重置支撑为接近满格绿色
+            var hybridNodes = new[]
+            {
+                new StructuralNode { PieceId = 1, X = 0, Y = 0, Z = 0, Material = BuildingMaterial.GreenStone, IsGrounded = true },
+                new StructuralNode { PieceId = 2, X = 0, Y = 2, Z = 0, Material = BuildingMaterial.GreenStone, IsGrounded = false },
+                new StructuralNode { PieceId = 3, X = 0, Y = 4, Z = 0, Material = BuildingMaterial.BambooWood, IsGrounded = false }
+            };
+            int hybridCollapse = WearNTearSolver.Solve(hybridNodes, new[]
+            {
+                new StructuralEdge(0, 1),
+                new StructuralEdge(1, 2)
+            });
+            Assert(hybridCollapse == 0, "搭在石基上的竹木不应坍塌");
+            Assert(WearNTearSolver.EvaluateColor(in hybridNodes[2]) == StabilityColor.GreenStrong,
+                $"搭在石基上的首层竹木应获充裕绿色支撑，实际支撑={hybridNodes[2].Support}");
+        }
+
+        private static int MeasureTowerHeight(BuildingMaterial material, float stepMeters, int count)
+        {
+            var nodes = new StructuralNode[count];
+            var edges = new List<StructuralEdge>(count - 1);
+            for (int i = 0; i < count; i++)
+            {
+                nodes[i] = new StructuralNode
+                {
+                    PieceId = i + 1,
+                    X = 0f,
+                    Y = i * stepMeters,
+                    Z = 0f,
+                    Material = material,
+                    IsGrounded = (i == 0)
+                };
+                if (i > 0) edges.Add(new StructuralEdge(i - 1, i));
+            }
+
+            WearNTearSolver.Solve(nodes, edges);
+            int maxSurvivedY = 0;
+            for (int i = 0; i < count; i++)
+            {
+                if (!nodes[i].ShouldCollapse)
+                {
+                    maxSurvivedY = (int)System.Math.Round((i + 1) * stepMeters);
+                }
+            }
+            return maxSurvivedY;
+        }
+
+        private static void TestLongVsShortPillarMath()
+        {
+            // 复现《AI开发参考手册》指出的 4m 楠木长柱 vs 两根 2m 楠木短柱的衰减特性
+            var n4 = new[]
+            {
+                new StructuralNode { PieceId = 1, Y = 0f, Material = BuildingMaterial.NanMuLog, IsGrounded = true },
+                new StructuralNode { PieceId = 2, Y = 4f, Material = BuildingMaterial.NanMuLog, IsGrounded = false }
+            };
+            WearNTearSolver.Solve(n4, new[] { new StructuralEdge(0, 1) });
+
+            var n2x2 = new[]
+            {
+                new StructuralNode { PieceId = 1, Y = 0f, Material = BuildingMaterial.NanMuLog, IsGrounded = true },
+                new StructuralNode { PieceId = 2, Y = 2f, Material = BuildingMaterial.NanMuLog, IsGrounded = false },
+                new StructuralNode { PieceId = 3, Y = 4f, Material = BuildingMaterial.NanMuLog, IsGrounded = false }
+            };
+            WearNTearSolver.Solve(n2x2, new[] { new StructuralEdge(0, 1), new StructuralEdge(1, 2) });
+
+            float ratio4m = n4[1].Support / 140f;
+            float ratio2x2m = n2x2[2].Support / 140f;
+            Console.WriteLine($"       4m 单根剩余支撑比={ratio4m:P1} (损耗 {1 - ratio4m:P1}) vs 2×2m 剩余支撑比={ratio2x2m:P1} (损耗 {1 - ratio2x2m:P1})");
+            Assert(ratio2x2m > ratio4m, "验证经典源码现象：2×2m 复合衰减应略优于单根 4m 长跨度衰减");
+        }
+
+        private static void TestWearNTearTenThousandNodesPerf()
+        {
+            // 构建 10,000 个构件组成的巨型中式城寨网格（50×50 地基 × 4 层）
+            const int side = 50;
+            const int layers = 4;
+            const int total = side * side * layers;
+            var nodes = new StructuralNode[total];
+            var edges = new List<StructuralEdge>(total * 3);
+
+            int Idx(int x, int y, int z) => (y * side + z) * side + x;
+
+            for (int y = 0; y < layers; y++)
+            {
+                for (int z = 0; z < side; z++)
+                {
+                    for (int x = 0; x < side; x++)
+                    {
+                        int id = Idx(x, y, z);
+                        nodes[id] = new StructuralNode
+                        {
+                            PieceId = id,
+                            X = x * 2f,
+                            Y = y * 2f,
+                            Z = z * 2f,
+                            Material = y == 0 ? BuildingMaterial.GreenStone : BuildingMaterial.NanMuLog,
+                            IsGrounded = (y == 0)
+                        };
+                        if (y > 0) edges.Add(new StructuralEdge(Idx(x, y - 1, z), id));
+                        if (x > 0) edges.Add(new StructuralEdge(Idx(x - 1, y, z), id));
+                        if (z > 0) edges.Add(new StructuralEdge(Idx(x, y, z - 1), id));
+                    }
+                }
+            }
+
+            var sw = Stopwatch.StartNew();
+            int collapsed = WearNTearSolver.Solve(nodes, edges);
+            sw.Stop();
+
+            Console.WriteLine($"       10,000 构件大型城寨全局力学解算耗时：{sw.ElapsedMilliseconds} ms，坍塌数={collapsed}");
+            Assert(collapsed == 0, "完整支承城寨不应坍塌");
+            Assert(sw.ElapsedMilliseconds < 250, $"万级构件解算超时：{sw.ElapsedMilliseconds} ms");
+        }
+
+        private static void TestPersistenceAndDropCleanup()
+        {
+            var meta = new WorldMeta { WorldName = "测试山海", SeedName = "ShanHai" };
+            meta.GlobalKeys.Add("defeated_t1_boss");
+            var save = new WorldSaveState(meta);
+
+            // 模拟探索了 60 个区块、建造了 1,000 个建筑件、改造了 2 块地形
+            for (int i = 0; i < 60; i++) save.GeneratedZones.Add(new ZoneCoord(i % 10, i / 10));
+            for (int i = 0; i < 1000; i++)
+            {
+                var piece = save.CreateEntity("cn_roof_tile_2m", i * 2f, 12f, (i % 20) * 2f);
+                piece.SetFloat("hp", 200f);
+            }
+
+            var td = save.GetOrCreateTerrainDelta(new ZoneCoord(0, 0));
+            td.ApplyRaiseOrLower(16f, 16f, 5f, -3f);
+
+            // 添加 3 个测试掉落物：领地内、领地外、深水沉底
+            save.CreateEntity("drop_wood", 10f, 12f, 10f, isDroppedItem: true);
+            save.CreateEntity("drop_stone", 500f, 12f, 500f, isDroppedItem: true);
+            save.CreateEntity("drop_ore", 12f, -4.5f, 12f, isDroppedItem: true);
+
+            // 推进 2.1 个游戏日，执行自动清理
+            save.Meta.ElapsedWorldSeconds = WorldSaveState.GameDaySeconds * 2.1;
+            int cleaned = save.CleanupExpiredDrops(new[] { new BaseProtectionZone(10f, 10f, 25f) });
+            Assert(cleaned == 2, $"应清理领地外和深水沉底共 2 个掉落物，保留领地内 1 个，实际清理={cleaned}");
+
+            byte[] bytes = save.SaveToCompressedBytes();
+            var loaded = WorldSaveState.LoadFromCompressedBytes(bytes);
+
+            Assert(loaded.Meta.SeedName == "ShanHai", "读取种子不匹配");
+            Assert(loaded.Entities.Count == 1001, $"读取实体总数应为 1001，实际={loaded.Entities.Count}");
+            Assert(loaded.TerrainDeltas.Count == 1, "地形增量数量不匹配");
+            Console.WriteLine($"       60 区块 + 1,001 实体 + 地形改造 GZip 压缩存档仅占：{bytes.Length / 1024.0:F1} KB");
+        }
+
+        private static void TestSurvivalAndCombatRules()
+        {
+            // 三槽膳食测试
+            var food = new FoodStatusManager();
+            var braisedPork = new FoodRecipe("pork", "红烧野猪肉", FoodCategory.HealthFocused, 50f, 15f, 2f, 1200f);
+            var bambooTea = new FoodRecipe("tea", "翠竹清茶", FoodCategory.StaminaFocused, 15f, 55f, 1f, 1200f);
+            Assert(food.TryEat(braisedPork), "吃第一份肉失败");
+            Assert(!food.TryEat(braisedPork), "满时段不应重复吃同一道菜");
+            Assert(food.TryEat(bambooTea), "吃第二份茶饮失败");
+            Assert(food.ComputeMaxHealth() > 85f && food.ComputeMaxStamina() > 140f, "膳食上限增益异常");
+
+            // 时间衰减后依然保有基础下限，绝不饿死
+            food.Tick(1300f);
+            Assert(System.Math.Abs(food.ComputeMaxHealth() - FoodStatusManager.BaseMaxHealth) < 1e-4f, "过期后应回到基础血量下限");
+
+            // 0.25s 精准弹反测试（75 格挡 × 1.5 倍率 = 112.5）
+            CombatRules.ResolveBlockOrParry(100f, 75f, 1.5f, 0.18f, out float dmg, out bool parried, out float stam);
+            Assert(parried && dmg == 0f && stam == 0f, "0.18s 内 100 伤害应触发精准弹反且零伤零耗耐");
+
+            // 超出窗口则走普通格挡，溢出 25 伤害
+            CombatRules.ResolveBlockOrParry(100f, 75f, 1.5f, 0.35f, out float dmg2, out bool parried2, out _);
+            Assert(!parried2 && System.Math.Abs(dmg2 - 25f) < 1e-4f, "超时窗口应按普通格挡溢出 25 伤害");
+
+            // 安居度 15 => 22 分钟静养 Buff
+            Assert(System.Math.Abs(CombatRules.ComputeRestedDurationSeconds(15) - 22f * 60f) < 1e-4f, "安居静养时长公式错误");
+
+            // 多派系内斗关系矩阵
+            Assert(FactionMatrix.IsHostile(WorldFaction.ForestSpirits, WorldFaction.TombUndead), "山精与古冢尸傀应自发敌对内斗");
+            Assert(!FactionMatrix.IsHostile(WorldFaction.WildlifePeaceful, WorldFaction.Player), "温顺野鹿不应主动敌对玩家");
+        }
+    }
+}
