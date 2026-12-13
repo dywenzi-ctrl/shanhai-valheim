@@ -11,6 +11,7 @@ namespace ShanHai.UnityRuntime
     {
         public float Health = 60f;
         public float MassWhenFalling = 180f;
+        public System.Action OnFelled;
 
         /// <summary>
         /// 对立树造成砍伐或撞击伤害；若归零则立即切换为倒塌刚体木桩。
@@ -58,6 +59,8 @@ namespace ShanHai.UnityRuntime
             rb.AddForceAtPosition(push * MassWhenFalling * 4.5f, pos + Vector3.up * (scale.y * 1.4f), ForceMode.Impulse);
 
             logObj.AddComponent<TreeLog>();
+            gameObject.SetActive(false);
+            OnFelled?.Invoke();
             Destroy(gameObject);
         }
     }

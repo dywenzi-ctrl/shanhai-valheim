@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using ShanHai.Core.Building;
 using ShanHai.Core.Gameplay;
+using ShanHai.Core.Inventory;
 using ShanHai.Core.Math;
 using ShanHai.Core.Persistence;
 using ShanHai.Core.World;
@@ -37,6 +38,11 @@ namespace ShanHai.Tests
             Run("9. 轻量化 ZDO 增量存档压缩率与 2 日掉落物清理校验", TestPersistenceAndDropCleanup);
             Run("10. 三槽膳食衰减、0.25s 弹反、安居度与多派系内斗校验", TestSurvivalAndCombatRules);
 
+            Run("11. 背包堆叠、负重与部分拾取", TestBackpackCapacity);
+            Run("12. 工作台解锁、等级与制作原子性", TestWorkshop);
+            Run("13. 归巢驿修缮、执灯与旧档兼容", TestLodge);
+            Run("14. 家仓部分取出、静养和存档恢复", TestStorage);
+
             Console.WriteLine("============================================================");
             Console.WriteLine($"总计：通过 {_passed} 项，失败 {_failed} 项");
             Console.WriteLine("============================================================");
@@ -68,6 +74,86 @@ namespace ShanHai.Tests
             {
                 throw new Exception(message);
             }
+        }
+
+        private static void TestBackpackCapacity()
+        {
+            var bag = new Backpack(slots: 2, weight: 46);
+            Assert(bag.AddUpTo(new ItemAmount(ItemId.Timber, 19)) == 19, "应放入首组松木");
+            Assert(bag.AddUpTo(new ItemAmount(ItemId.Stone, 4)) == 2, "应按负重部分拾取青石");
+            Assert(bag.AddUpTo(new ItemAmount(ItemId.Bamboo, 1)) == 0, "占满槽位时应保留掉落");
+            Assert(bag.AddUpTo(new ItemAmount(ItemId.Timber, 3)) == 1, "满槽背包仍应填充松木堆叠");
+            Assert(bag.Weight == 46 && bag.UsedSlots == 2 && bag.Count(ItemId.Timber) == 20, "负重或槽位统计错误");
+            Assert(!bag.TryExchange(new[] { new ItemAmount(ItemId.Stone, 4) }), "材料不足仍扣减库存");
+            Assert(bag.Count(ItemId.Stone) == 2, "失败后库存变化");
+        }
+
+        private static void TestWorkshop()
+        {
+            var bag = new Backpack(slots: 1, weight: 20);
+            WorkshopRecipe boards = Workshop.Recipes[0];
+            bag.AddUpTo(new ItemAmount(ItemId.Timber, 3));
+            Assert(!boards.TryCraft(bag, 1, false) && !boards.TryCraft(bag, 0, true), "未解锁或无工作台仍可制作");
+            Assert(!boards.TryCraft(bag, 1, true), "材料仍占槽时不得吞掉无法入包的成品");
+            Assert(bag.Count(ItemId.Timber) == 3 && bag.Count(ItemId.Plank) == 0, "制作失败后库存变化");
+            Assert(bag.TryExchange(new[] { new ItemAmount(ItemId.Timber, 1) }), "应能消耗松木");
+            Assert(boards.TryCraft(bag, 1, true), "制作应允许复用被清空的材料槽");
+            Assert(bag.Count(ItemId.Plank) == 4 && bag.Weight == 4 && bag.UsedSlots == 1, "制作结果不一致");
+        }
+
+        private static void TestLodge()
+        {
+            var generator = new WorldGenerator("ShanHai");
+            for (int x = -8; x <= 8; x++)
+            for (int z = -22; z <= -14; z++)
+                Assert(System.Math.Abs(generator.GetHeight(x, z) - 16f) < .12f, "默认宅地不平整");
+
+            var oldWorld = new WorldSaveState(new WorldMeta());
+            EntityData player = oldWorld.CreateEntity("m2.pack", 0, 0, 0);
+            player.SetString("m2.kind", "pack");
+            var lodge = new JingweiLodge(player);
+            var bag = new Backpack();
+            bag.AddUpTo(new ItemAmount(ItemId.Bamboo, 12));
+            bag.AddUpTo(new ItemAmount(ItemId.Timber, 6));
+            bag.AddUpTo(new ItemAmount(ItemId.Stone, 5));
+            Assert(lodge.Stage == LodgeStage.Screens && lodge.Deposit(bag, ItemId.Stone) == 0, "旧档初始进度错误");
+            Assert(bag.TryExchange(new[] { new ItemAmount(ItemId.Timber, 4) }), "起始材料无法建工作台");
+            bag.AddUpTo(new ItemAmount(ItemId.Timber, 6));
+            Assert(Workshop.Recipes[0].TryCraft(bag, 1, true), "松木不足以制作格扇");
+            Assert(!lodge.TryRepair(bag, true, false) && !lodge.TryRepair(bag, false, true), "在远处或无工作台时完成修缮");
+            Assert(lodge.TryRepair(bag, true, true) && lodge.Stage == LodgeStage.Pond, "补窗失败");
+            Assert(!lodge.TryRepair(bag, true, true) && bag.Count(ItemId.Stone) == 5, "蓄水失败却消耗青石");
+            var loaded = WorldSaveState.LoadFromCompressedBytes(oldWorld.SaveToCompressedBytes());
+            lodge = new JingweiLodge(loaded.Entities[player.EntityId]);
+            Assert(lodge.Stage == LodgeStage.Pond, "中途读档回退");
+            bag.AddUpTo(new ItemAmount(ItemId.Stone, 6));
+            Assert(lodge.TryRepair(bag, true, true) && lodge.Stage == LodgeStage.Lamps, "蓄水失败");
+            Assert(lodge.TryRepair(bag, true, true) && lodge.Complete, "归巢任务不能完成");
+            Assert(!lodge.TryRepair(bag, true, true) && bag.Count(ItemId.Bamboo) == 4 &&
+                bag.Count(ItemId.Timber) == 4 && bag.Count(ItemId.Stone) == 3, "重复结算消耗了额外材料");
+            Assert(lodge.RestSeconds == 600, "家园安居度未计入静养");
+        }
+
+        private static void TestStorage()
+        {
+            var world = new WorldSaveState(new WorldMeta());
+            EntityData player = world.CreateEntity("m2.pack", 0, 0, 0);
+            player.SetInt("lodge.stage", (int)LodgeStage.Home);
+            var lodge = new JingweiLodge(player);
+            var pack = new Backpack();
+            pack.AddUpTo(new ItemAmount(ItemId.Stone, 25));
+            Assert(lodge.Deposit(pack, ItemId.Stone) == 20 && pack.Count(ItemId.Stone) == 5, "入仓应只转移一叠");
+            lodge.Rest();
+            lodge.Tick(12);
+            lodge.WriteTime();
+            var saved = WorldSaveState.LoadFromCompressedBytes(world.SaveToCompressedBytes());
+            lodge = new JingweiLodge(saved.Entities[player.EntityId]);
+            Assert(lodge.Complete && lodge.RestSeconds == 588 && lodge.Stored(ItemId.Stone) == 20, "家仓或静养时间丢失");
+            var small = new Backpack(1, 7);
+            Assert(lodge.Withdraw(small, ItemId.Stone) == 2 && lodge.Withdraw(small, ItemId.Stone) == 0, "超出负重");
+            Assert(lodge.Stored(ItemId.Stone) == 18 && small.Weight == 6, "部分取出后数量不守恒");
+            lodge.Tick(590);
+            Assert(lodge.RestSeconds == 0, "剩余静养时间为负数");
         }
 
         private static void TestWorldDeterminism()

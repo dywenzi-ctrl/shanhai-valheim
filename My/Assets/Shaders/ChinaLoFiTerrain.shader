@@ -2,6 +2,7 @@ Shader "ShanHai/ChinaLoFiTerrain"
 {
     Properties
     {
+        [HideInInspector] _NearCutoff ("近景留空半径", Float) = 0
         _GrassColor ("R - 青绿草苔主色", Color) = (0.38, 0.58, 0.34, 1)
         _DirtColor  ("G - 幽林泥壤主色", Color) = (0.36, 0.29, 0.21, 1)
         _RockColor  ("B - 丹石雪岩主色", Color) = (0.44, 0.45, 0.48, 1)
@@ -50,6 +51,7 @@ Shader "ShanHai/ChinaLoFiTerrain"
                 UNITY_FOG_COORDS(4)
             };
 
+            float _NearCutoff;
             fixed4 _GrassColor;
             fixed4 _DirtColor;
             fixed4 _RockColor;
@@ -82,6 +84,10 @@ Shader "ShanHai/ChinaLoFiTerrain"
 
             fixed4 frag(v2f i) : SV_Target
             {
+                // 粗网格可能跨过低洼宅地，仅在细网格覆盖的中心圈外显示。
+                float2 cameraOffset = i.worldPos.xz - _WorldSpaceCameraPos.xz;
+                clip(dot(cameraOffset, cameraOffset) - _NearCutoff * _NearCutoff);
+
                 // 1. 三平面像素化坐标（自动防止喀斯特/丹霞峭壁拉伸）
                 float3 snappedWS = floor(i.worldPos * _TexelScale);
                 float pixelGrain = Hash31(snappedWS);

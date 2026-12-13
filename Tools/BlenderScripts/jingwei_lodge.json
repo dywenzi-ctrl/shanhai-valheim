@@ -1,0 +1,131 @@
+{
+  "schema_version": 1,
+  "art_direction_brief": "Unity 6 Built-in，第三人称，16:9。以翘起的深青瓦面勾出驿亭轮廓，朱漆木作与暖金色标示归途，桃花与青绿松竹分隔庭院。人物高约两米，局部原点按米标定。所有模型使用平面着色和无贴图顶点色。",
+  "path": "My/Assets/Resources/ShanHai/Jingwei.fbx",
+  "source": {
+    "kind": "项目原创程序化建模",
+    "url_or_tool": "Blender 5.3.1",
+    "prompt_or_source_record": "Tools/BlenderScripts/jingwei_lodge.py",
+    "created_at": "2026-12-14",
+    "attribution": "《山海遗梦》项目，全部几何与配色由脚本生成"
+  },
+  "preview": "docs/previews/JingweiLodge.png",
+  "verification": {
+    "fbx_roundtrip": true,
+    "in_engine_reviewed": false
+  },
+  "assets": [
+    {
+      "id": "Hall",
+      "role": "石阶、朱柱、月窗和青瓦屋顶",
+      "state": "常驻",
+      "anchor": "台基中心",
+      "collision": "简化台阶、屋顶和柱体"
+    },
+    {
+      "id": "Tiles",
+      "role": "石阶、朱柱、月窗和青瓦屋顶",
+      "state": "常驻",
+      "anchor": "台基中心",
+      "collision": "简化台阶、屋顶和柱体"
+    },
+    {
+      "id": "Grove",
+      "role": "桃树花草",
+      "state": "常驻",
+      "anchor": "台基中心",
+      "collision": "树干盒体"
+    },
+    {
+      "id": "Basin",
+      "role": "石砌莲池和浮叶",
+      "state": "蓄水后显示 Lotus",
+      "anchor": "台基中心",
+      "collision": "分段池面"
+    },
+    {
+      "id": "Lotus",
+      "role": "石砌莲池和浮叶",
+      "state": "蓄水后显示 Lotus",
+      "anchor": "台基中心",
+      "collision": "分段池面"
+    },
+    {
+      "id": "Screens",
+      "role": "格扇与栏杆",
+      "state": "补窗后出现",
+      "anchor": "台基中心",
+      "collision": "与模型同步的侧墙和栏杆"
+    },
+    {
+      "id": "Lanterns",
+      "role": "双灯和流苏",
+      "state": "引灯后出现",
+      "anchor": "台基中心",
+      "collision": "无"
+    },
+    {
+      "id": "Pine",
+      "role": "松树、楠竹、青石",
+      "state": "可采集",
+      "anchor": "根部",
+      "collision": "树干和岩块"
+    },
+    {
+      "id": "Bamboo",
+      "role": "松树、楠竹、青石",
+      "state": "可采集",
+      "anchor": "根部",
+      "collision": "树干和岩块"
+    },
+    {
+      "id": "Mineral",
+      "role": "松树、楠竹、青石",
+      "state": "可采集",
+      "anchor": "根部",
+      "collision": "树干和岩块"
+    },
+    {
+      "id": "Traveller",
+      "role": "行脚匠与步行动作",
+      "state": "第三人称",
+      "anchor": "足底",
+      "collision": "角色控制器"
+    },
+    {
+      "id": "LeftFoot",
+      "role": "行脚匠与步行动作",
+      "state": "第三人称",
+      "anchor": "足底",
+      "collision": "角色控制器"
+    },
+    {
+      "id": "RightFoot",
+      "role": "行脚匠与步行动作",
+      "state": "第三人称",
+      "anchor": "足底",
+      "collision": "角色控制器"
+    },
+    {
+      "id": "Bird",
+      "role": "精卫与振翅动作",
+      "state": "引灯后飞回驿亭",
+      "anchor": "躯干中心或翼根",
+      "collision": "无"
+    },
+    {
+      "id": "BirdLeft",
+      "role": "精卫与振翅动作",
+      "state": "引灯后飞回驿亭",
+      "anchor": "躯干中心或翼根",
+      "collision": "无"
+    },
+    {
+      "id": "BirdRight",
+      "role": "精卫与振翅动作",
+      "state": "引灯后飞回驿亭",
+      "anchor": "躯干中心或翼根",
+      "collision": "无"
+    }
+  ]
+}

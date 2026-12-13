@@ -20,6 +20,11 @@ namespace ShanHai.UnityRuntime
             if (terrainMaterial != null)
             {
                 mr.sharedMaterial = terrainMaterial;
+                // 5×5 区块至少覆盖玩家周围 128 米，给追踪镜头与区块切换留出余量。
+                var properties = new MaterialPropertyBlock();
+                properties.SetFloat("_NearCutoff", 100f);
+                mr.SetPropertyBlock(properties);
+                mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             }
 
             int side = GridResolution + 1;

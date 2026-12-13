@@ -25,11 +25,12 @@ namespace ShanHai.UnityRuntime
         private Transform _player;
         private CharacterController _controller;
         private Camera _mainCam;
+        private SurvivalDemo _survival;
 
         private float _yaw;
-        private float _pitch = 16f;
+        private float _pitch = 11f;
         private float _verticalVelocity;
-        private string _hudMessage = "WASD移动 | 右键转视角 | 左键砍树/挖坑 | E垫高 | F铺青石板 | Ctrl+S存档";
+        private float _cameraDistance = 6f;
 
         private void Start()
         {
@@ -39,7 +40,6 @@ namespace ShanHai.UnityRuntime
             if (File.Exists(savePath))
             {
                 _saveState = WorldSaveState.LoadFromCompressedBytes(File.ReadAllBytes(savePath));
-                _hudMessage = $"已加载增量存档（{_saveState.GeneratedZones.Count} 区块，{_saveState.TerrainDeltas.Count} 地形改动）";
             }
             else
             {
@@ -67,12 +67,21 @@ namespace ShanHai.UnityRuntime
             var distantGo = new GameObject("DistantTerrain_20km");
             distantGo.AddComponent<DistantTerrainMesh>().Build(_generator, terrainMat);
 
+            _survival = new GameObject("山海遗梦").AddComponent<SurvivalDemo>();
+            _survival.transform.SetParent(transform, false);
+            _survival.Initialize(_saveState, _player, _mainCam, _generator, SaveGame);
+            _yaw = _player.eulerAngles.y;
+
             // 7. 启动 64m 区块多线程流式加载器（首帧同步生成脚下区块防掉穿）
             var zmGo = new GameObject("ZoneManager");
             _zoneManager = zmGo.AddComponent<ZoneManager>();
             _zoneManager.BambooPropMaterial = bambooMat;
             _zoneManager.RockPropMaterial = rockMat;
+            _zoneManager.DecorateTree = _survival.DecorateTree;
             _zoneManager.Initialize(_generator, _saveState, _player, terrainMat);
+
+            _zoneManager.OnHarvest = _survival.Drop;
+            _zoneManager.OnGroundChanged = _survival.RefreshGround;
         }
 
         private void Update()
@@ -80,44 +89,59 @@ namespace ShanHai.UnityRuntime
             if (_player == null || _controller == null) return;
 
             UpdateMovementAndCamera();
-            UpdateInteractions();
+            if (!_survival.HandleInput()) UpdateInteractions();
 
-            if ((Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl)) && Input.GetKeyDown(KeyCode.S))
+            if (SaveShortcut())
             {
-                byte[] bytes = _saveState.SaveToCompressedBytes();
-                string path = GetSaveFilePath();
+                _survival.Notify("已保存山海行迹");
+                SaveGame();
+            }
+        }
+
+        private static bool SaveShortcut() => Input.GetKeyDown(KeyCode.S) &&
+            (Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl) ||
+             Input.GetKey(KeyCode.LeftCommand) || Input.GetKey(KeyCode.RightCommand));
+
+        private void SaveGame()
+        {
+            _survival.WritePack();
+            string path = GetSaveFilePath();
+            string temp = path + ".tmp";
+            try
+            {
                 Directory.CreateDirectory(Path.GetDirectoryName(path));
-                File.WriteAllBytes(path, bytes);
-                _hudMessage = $"已保存增量存档：{bytes.Length / 1024f:F1} KB -> {Path.GetFileName(path)}";
+                File.WriteAllBytes(temp, _saveState.SaveToCompressedBytes());
+                if (File.Exists(path)) File.Replace(temp, path, path + ".bak");
+                else File.Move(temp, path);
+            }
+            catch (System.Exception error) when (error is IOException || error is System.UnauthorizedAccessException)
+            {
+                Debug.LogException(error);
+                _survival.Notify("存档写入失败，请检查目录后按 Ctrl + S 重试");
             }
         }
 
         private void UpdateMovementAndCamera()
         {
-            if (Input.GetMouseButton(1))
+            bool menu = _survival.MenuOpen;
+            if (!menu && Input.GetMouseButton(1))
             {
                 _yaw += Input.GetAxis("Mouse X") * 3.2f;
-                _pitch = Mathf.Clamp(_pitch - Input.GetAxis("Mouse Y") * 2.5f, -35f, 65f);
+                _pitch = Mathf.Clamp(_pitch - Input.GetAxis("Mouse Y") * 2.5f, -25f, 65f);
             }
 
             _player.rotation = Quaternion.Euler(0f, _yaw, 0f);
-            if (_mainCam != null)
-            {
-                Vector3 camOffset = Quaternion.Euler(_pitch, _yaw, 0f) * new Vector3(0f, 0f, -8.5f);
-                _mainCam.transform.position = _player.position + Vector3.up * 2.0f + camOffset;
-                _mainCam.transform.LookAt(_player.position + Vector3.up * 1.6f);
-            }
-
-            float h = Input.GetAxisRaw("Horizontal");
-            float v = Input.GetAxisRaw("Vertical");
+            float h = menu ? 0 : Input.GetAxisRaw("Horizontal");
+            float v = menu || SaveShortcut() ? 0 : Input.GetAxisRaw("Vertical");
             Vector3 move = (_player.forward * v + _player.right * h).normalized;
-            float speed = Input.GetKey(KeyCode.LeftShift) ? 28f : 10f;
+            bool running = Input.GetKey(KeyCode.LeftShift) && !_survival.Exhausted;
+            float speed = running ? 8.4f : 4.3f;
 
             if (_controller.isGrounded && _verticalVelocity < 0f)
             {
                 _verticalVelocity = -2f;
             }
-            if (_controller.isGrounded && Input.GetKeyDown(KeyCode.Space))
+            if (!menu && _controller.isGrounded && Input.GetKeyDown(KeyCode.Space))
             {
                 _verticalVelocity = 9.0f;
             }
@@ -125,6 +149,23 @@ namespace ShanHai.UnityRuntime
             _verticalVelocity -= 20f * Time.deltaTime;
             Vector3 velocity = move * speed + Vector3.up * _verticalVelocity;
             _controller.Move(velocity * Time.deltaTime);
+            Vector3 travelled = _controller.velocity;
+            travelled.y = 0;
+            BiomeType biome = _generator.GetBiome(_player.position.x, _player.position.z);
+            _survival.Move(travelled.magnitude, running, BiomeCatalog.GetInfo(biome).DisplayName);
+            _saveState.Meta.ElapsedWorldSeconds += Time.deltaTime;
+
+            // 屋檐、门楣和墙面遮挡时收近相机，离开后平滑拉远。
+            Vector3 focus = _player.position + Vector3.up * .46f;
+            Vector3 direction = Quaternion.Euler(_pitch, _yaw, 0f) * Vector3.back;
+            float distance = 6f;
+            if (Physics.SphereCast(focus, .17f, direction, out RaycastHit obstacle, distance,
+                Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+                distance = Mathf.Max(.14f, obstacle.distance - .08f);
+            _cameraDistance = Mathf.Min(distance, _cameraDistance + Time.deltaTime * 9);
+            _mainCam.transform.position = focus + direction * _cameraDistance;
+            _mainCam.transform.LookAt(focus);
+            _survival.ShowPlayer(_cameraDistance > .85f);
 
             // 极速冲刺跨未加载区块边缘时的安全防掉穿托底
             float safeFloor = _generator.GetHeight(_player.position.x, _player.position.z) - 8.5f;
@@ -148,7 +189,7 @@ namespace ShanHai.UnityRuntime
             if (!leftClick && !raiseKey && !paveKey) return;
 
             Ray ray = _mainCam.ScreenPointToRay(Input.mousePosition);
-            if (!Physics.Raycast(ray, out RaycastHit hit, 32f)) return;
+            if (!Physics.Raycast(ray, out RaycastHit hit, 32f) || (hit.point - _player.position).sqrMagnitude > 100) return;
 
             if (leftClick)
             {
@@ -156,37 +197,30 @@ namespace ShanHai.UnityRuntime
                 if (tree != null)
                 {
                     tree.ApplyDamage(35f, ray.direction);
-                    _hudMessage = "挥斧砍伐竹木（血量归零触发多米诺刚体倒树）";
+                    _survival.Notify(tree.Health <= 0 ? "竹木已倒，靠近金色木料按 G 拾取" : "再砍一次即可伐倒");
                     return;
                 }
-                _zoneManager.ModifyTerrainAt(hit.point, 3.2f, -1.5f);
-                _hudMessage = "开山镐下挖地形（±8m 增量阵列实时刷新）";
+                var rock = hit.collider.GetComponent<MineableRock>();
+                if (rock != null)
+                {
+                    _survival.Notify(rock.Hit() ? "岩块破碎，靠近金色石料按 G 拾取" : "再敲一次即可破岩");
+                    return;
+                }
             }
-            else if (raiseKey)
+            if (hit.collider.GetComponent<HeightmapChunk>() == null) return;
+            if (paveKey)
             {
-                _zoneManager.ModifyTerrainAt(hit.point, 3.2f, 1.5f);
-                _hudMessage = "锄头抬升地基";
+                _zoneManager.ModifyTerrainAt(hit.point, 3f, 0f, TerrainDelta.PaintType.StonePaved);
+                _survival.Notify("已铺青石路");
+                return;
             }
-            else if (paveKey)
+            if (_survival.Protects(hit.point, 3.2f))
             {
-                _zoneManager.ModifyTerrainAt(hit.point, 3.0f, 0f, TerrainDelta.PaintType.StonePaved);
-                _hudMessage = "铺设青石板运矿道";
+                _survival.Notify("归巢驿地基范围内可铺路，挖填请移至院外");
+                return;
             }
-        }
-
-        private void OnGUI()
-        {
-            if (_player == null || _generator == null) return;
-            BiomeType biome = _generator.GetBiome(_player.position.x, _player.position.z);
-            BiomeInfo info = BiomeCatalog.GetInfo(biome);
-            ZoneCoord z = WorldGenerator.WorldToZone(_player.position.x, _player.position.z);
-
-            GUI.Box(new Rect(14, 14, 540, 92), "");
-            GUI.Label(new Rect(24, 20, 520, 24),
-                $"《山海遗梦》原型 | 种子: {WorldSeed} | 生态: {info.DisplayName} (T{info.Tier})");
-            GUI.Label(new Rect(24, 44, 520, 24),
-                $"坐标: ({_player.position.x:F0}, {_player.position.y:F1}, {_player.position.z:F0}) | 64m 区块: {z}");
-            GUI.Label(new Rect(24, 68, 520, 24), _hudMessage);
+            _zoneManager.ModifyTerrainAt(hit.point, 3.2f, leftClick ? -1.5f : 1.5f);
+            _survival.Notify(leftClick ? "已挖低地面" : "已抬高地基");
         }
 
         private void SetupAtmosphereAndLighting()
@@ -194,7 +228,11 @@ namespace ShanHai.UnityRuntime
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.ExponentialSquared;
             RenderSettings.fogColor = new Color(0.64f, 0.78f, 0.76f); // 青绿山水晨雾色
-            RenderSettings.fogDensity = 0.0018f;
+            RenderSettings.fogDensity = 0.004f;
+            RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
+            RenderSettings.ambientSkyColor = new Color(.74f,.84f,.86f);
+            RenderSettings.ambientEquatorColor = new Color(.54f,.60f,.61f);
+            RenderSettings.ambientGroundColor = new Color(.42f,.37f,.29f);
 
 #if UNITY_2023_1_OR_NEWER
             Light sun = FindAnyObjectByType<Light>();
@@ -229,7 +267,7 @@ namespace ShanHai.UnityRuntime
             jianMu.name = "JianMu_SkyPillar";
             Destroy(jianMu.GetComponent<Collider>());
             jianMu.transform.position = new Vector3(0f, altarY + 450f, 0f);
-            jianMu.transform.localScale = new Vector3(3.2f, 450f, 3.2f);
+            jianMu.transform.localScale = new Vector3(.56f, 450f, .56f);
             jianMu.GetComponent<Renderer>().sharedMaterial = CreateMaterialOrFallback("Unlit/Color", new Color(0.95f, 0.86f, 0.52f));
 
             // 3. 环绕原点的 8 根上古石碑祭坛圈（出生即具史诗仪式感）
@@ -253,9 +291,8 @@ namespace ShanHai.UnityRuntime
 
         private void CreatePlayer(Vector3 spawnPos)
         {
-            var playerGo = GameObject.CreatePrimitive(PrimitiveType.Capsule);
-            playerGo.name = "Player";
-            Destroy(playerGo.GetComponent<Collider>());
+            var playerGo = new GameObject("行脚匠");
+            playerGo.layer = 2; // 相机和鼠标查询忽略自身，角色仍参与移动碰撞。
             playerGo.transform.position = spawnPos;
             _controller = playerGo.AddComponent<CharacterController>();
             _controller.height = 2f;
@@ -269,6 +306,8 @@ namespace ShanHai.UnityRuntime
                 camGo.tag = "MainCamera";
                 _mainCam = camGo.AddComponent<Camera>();
             }
+            if (_mainCam.GetComponent<AudioListener>() == null) _mainCam.gameObject.AddComponent<AudioListener>();
+            _mainCam.nearClipPlane = .075f;
             _mainCam.farClipPlane = 6000f;
             _mainCam.backgroundColor = RenderSettings.fogColor;
             _mainCam.clearFlags = CameraClearFlags.SolidColor;

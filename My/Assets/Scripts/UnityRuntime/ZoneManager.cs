@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using ShanHai.Core.Math;
+using ShanHai.Core.Inventory;
 using ShanHai.Core.Persistence;
 using ShanHai.Core.World;
 using UnityEngine;
@@ -25,6 +26,9 @@ namespace ShanHai.UnityRuntime
         public Material TerrainMaterial;
         public Material BambooPropMaterial;
         public Material RockPropMaterial;
+        public System.Action<GameObject, bool> DecorateTree;
+        public System.Action<ItemAmount, Vector3> OnHarvest;
+        public System.Action<Vector3, float> OnGroundChanged;
 
         public WorldGenerator Generator { get; private set; }
         public WorldSaveState SaveState { get; private set; }
@@ -164,6 +168,11 @@ namespace ShanHai.UnityRuntime
                     }
                 }
             }
+            if (Mathf.Abs(heightDelta) > .001f)
+            {
+                Physics.SyncTransforms();
+                OnGroundChanged?.Invoke(worldPos, radius + 4f);
+            }
         }
 
         private void UpdateActiveWindow(ZoneCoord center)
@@ -252,29 +261,50 @@ namespace ShanHai.UnityRuntime
                 // 避开原点建木祭坛广场
                 if (wx * wx + wz * wz < 26f * 26f) continue;
 
+                string harvestKey = $"m2.harvest.{data.Zone.X}.{data.Zone.Z}.{i}";
+                if (SaveState?.Meta.GlobalKeys.Contains(harvestKey) == true) continue;
+                Vector3 ground = new Vector3(wx, wy, wz);
+
                 if (i < 14 && biome != BiomeType.KunLun)
                 {
                     var tree = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-                    tree.name = biome == BiomeType.TaoYuan ? "BambooTree" : "AncientPine";
+                    bool bamboo = biome == BiomeType.TaoYuan && i % 4 != 0;
+                    tree.name = bamboo ? "BambooTree" : "AncientPine";
                     tree.transform.SetParent(root.transform, false);
-                    float height = biome == BiomeType.TaoYuan ? 5.5f : 7.5f;
-                    float radius = biome == BiomeType.TaoYuan ? 0.28f : 0.55f;
+                    float height = bamboo ? 5.5f : 7.5f;
+                    float radius = bamboo ? 0.28f : 0.55f;
                     tree.transform.position = new Vector3(wx, wy + height * 0.5f - 0.3f, wz);
                     tree.transform.localScale = new Vector3(radius, height * 0.5f, radius);
                     if (BambooPropMaterial != null) tree.GetComponent<Renderer>().sharedMaterial = BambooPropMaterial;
-                    tree.AddComponent<TreeBase>();
+                    DecorateTree?.Invoke(tree, bamboo);
+                    tree.AddComponent<TreeBase>().OnFelled = () => Harvest(harvestKey,
+                        new ItemAmount(bamboo ? ItemId.Bamboo : ItemId.Timber, 6), ground);
                 }
                 else if (i >= 14)
                 {
                     var rock = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-                    rock.name = "MountainRock";
+                    ItemId ore = biome == BiomeType.YunMeng ? ItemId.IronOre : ItemId.CopperOre;
+                    bool hasOre = i % 2 == 1 && (biome == BiomeType.YouHuang || biome == BiomeType.YunMeng);
+                    rock.name = hasOre ? Backpack.Name(ore) : "MountainRock";
                     rock.transform.SetParent(root.transform, false);
                     float s = 1.4f + FastNoise.Hash2D01(i, 3, zoneSeed) * 2.2f;
                     rock.transform.position = new Vector3(wx, wy + s * 0.25f, wz);
                     rock.transform.localScale = new Vector3(s * 1.2f, s * 0.75f, s);
                     if (RockPropMaterial != null) rock.GetComponent<Renderer>().sharedMaterial = RockPropMaterial;
+                    rock.AddComponent<MineableRock>().OnDepleted = () =>
+                    {
+                        Harvest(harvestKey, new ItemAmount(ItemId.Stone, 5), ground);
+                        if (hasOre) OnHarvest?.Invoke(new ItemAmount(ore, 3), ground + Vector3.right * .6f);
+                    };
                 }
             }
+        }
+
+        private void Harvest(string key, ItemAmount amount, Vector3 position)
+        {
+            SaveState?.Meta.GlobalKeys.Add(key);
+            OnHarvest?.Invoke(amount, position + Vector3.up * .5f);
+            OnGroundChanged?.Invoke(position, 4f);
         }
 
         private HeightmapChunk AcquireChunk()
