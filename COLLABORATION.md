@@ -15,7 +15,7 @@
 | **`My/Assets/Scripts/UnityRuntime/`** | Unity 6 3D 运行时、流式区块池、物理交互与表现层。 |
 | **`My/Assets/Shaders/`** | 原生 **Built-in 管线** CG/HLSL 着色器（Lo-Fi HD 青绿山水、古建/植被风场、东海波光水面）。注意不要误写依赖 URP 包的 `#include`。 |
 | **`Tools/`** | 独立 `.NET 9` 自动化测试套件与 20km 世界地图可视化生成器（直接通过源码链接编译 `My/Assets/Scripts/Core/`）。 |
-| **`docs/`** | 完整立项规格书（[GDD_山海遗梦_立项规格书.md](docs/GDD_山海遗梦_立项规格书.md)）、Valheim 深度技术复盘、[Valheim_实机打包架构对标升级方案.md](docs/Valheim_实机打包架构对标升级方案.md) 与 20km 地图预览。 |
+| **`docs/`** | 完整立项规格书（[GDD_山海遗梦_立项规格书.md](docs/GDD_山海遗梦_立项规格书.md)）、[Valheim_核心工程蓝图与山海复刻总规范.md](docs/Valheim_核心工程蓝图与山海复刻总规范.md)、[Valheim_实机打包架构对标升级方案.md](docs/Valheim_实机打包架构对标升级方案.md)、Valheim 深度技术复盘与 20km 地图预览。 |
 
 > 注意：本地历史遗留的 `My project/` 与 `UnityProject/` 已被 `.gitignore` 忽略，请勿使用或重新提交。
 
