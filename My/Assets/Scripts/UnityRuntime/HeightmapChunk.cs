@@ -30,6 +30,7 @@ namespace ShanHai.UnityRuntime
 
         private void Awake()
         {
+            gameObject.layer = ShanHaiLayers.Terrain;
             _meshFilter = GetComponent<MeshFilter>();
             _meshRenderer = GetComponent<MeshRenderer>();
             _meshCollider = GetComponent<MeshCollider>();

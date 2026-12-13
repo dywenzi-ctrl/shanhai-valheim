@@ -109,13 +109,14 @@ namespace ShanHai.UnityRuntime
         public float RiseSpeed = 0.85f;
         public float SlideSpeed = 0.75f;
         public float ProbeRadius = 0.45f;
-        public LayerMask ObstacleMask = ~0;
+        public LayerMask ObstacleMask = ShanHaiLayers.SolidWorldMask;
 
         private float _age;
         private Vector3 _horizontalDrift;
 
         private void OnEnable()
         {
+            gameObject.layer = ShanHaiLayers.Smoke;
             _age = 0f;
             _horizontalDrift = new Vector3(Random.Range(-0.4f, 0.4f), 0f, Random.Range(-0.4f, 0.4f));
             ActivePuffs.Add(this);

@@ -43,6 +43,11 @@ namespace ShanHai.Tests
             Run("13. 归巢驿修缮、执灯与旧档兼容", TestLodge);
             Run("14. 家仓部分取出、静养和存档恢复", TestStorage);
             Run("15. 驿膳三槽、补吃边界、完整存读档与过期", TestLodgeMeals);
+            Run("16. 统一 HitData 抗性倍率、非线性护甲与弹反失衡管线", TestHitDataPipeline);
+            Run("17. EnvClock 30分钟昼夜节律与全局风场确定性校验", TestEnvClockCycle);
+            Run("18. SpawnPlanner 20m 基础设施抑怪圈与 GlobalKeys 门控", TestSpawnSuppressionAndKeys);
+            Run("19. RaidPlanner 偷家袭击进度门控校验", TestRaidGlobalKeysGate);
+            Run("20. DungeonGenerator y=5000m 高空地宫拼图无重叠与必刷密室校验", TestSkyDungeonGenerator);
 
             Console.WriteLine("============================================================");
             Console.WriteLine($"总计：通过 {_passed} 项，失败 {_failed} 项");
@@ -510,6 +515,130 @@ namespace ShanHai.Tests
             // 多派系内斗关系矩阵
             Assert(FactionMatrix.IsHostile(WorldFaction.ForestSpirits, WorldFaction.TombUndead), "山精与古冢尸傀应自发敌对内斗");
             Assert(!FactionMatrix.IsHostile(WorldFaction.WildlifePeaceful, WorldFaction.Player), "温顺野鹿不应主动敌对玩家");
+        }
+
+        private static void TestHitDataPipeline()
+        {
+            // 1. 验证 Valheim 经典非线性护甲公式
+            // Armor(10) < 50/2 => 50 - 10 = 40
+            float lowArmor = HitResolver.ApplyArmor(50f, 10f);
+            Assert(System.Math.Abs(lowArmor - 40f) < 1e-4f, $"低甲线性减伤错误：{lowArmor}");
+
+            // Armor(50) >= 50/2 => (50 / 200) * 50 = 12.5
+            float highArmor = HitResolver.ApplyArmor(50f, 50f);
+            Assert(System.Math.Abs(highArmor - 12.5f) < 1e-4f, $"高甲非线性减伤错误：{highArmor}");
+            Assert(HitResolver.ApplyArmor(10f, 999f) > 0f, "超高护甲也不应绝对 0 伤");
+
+            // 2. 验证抗性与失衡 2x 易伤 + 0.25s 精准弹反
+            var hit = new HitData
+            {
+                Damage = new DamageTypes { Blunt = 20f, Spirit = 10f, Poison = 50f },
+                AttackerFaction = WorldFaction.Player,
+                StaggerMultiplier = 1f
+            };
+            var undeadRes = new DamageResistances
+            {
+                Blunt = DamageModifier.Weak,     // 20 * 1.5 = 30
+                Spirit = DamageModifier.VeryWeak,// 10 * 2.0 = 20
+                Poison = DamageModifier.Immune   // 50 * 0 = 0  => 共 50
+            };
+
+            var normalHit = HitResolver.ResolveCombatHit(hit, undeadRes, 10f, 80f, false, false, 0f, 1f, 0f);
+            Assert(System.Math.Abs(normalHit.RawAfterResistance - 50f) < 1e-4f, $"抗性汇总错误：{normalHit.RawAfterResistance}");
+            Assert(System.Math.Abs(normalHit.FinalHealthLoss - 40f) < 1e-4f, $"护甲后血量损失错误：{normalHit.FinalHealthLoss}");
+            Assert(normalHit.TargetStaggered, "40 伤害达到 80 血量的 50% (>40%) 应触发失衡");
+
+            var staggeredHit = HitResolver.ResolveCombatHit(hit, undeadRes, 10f, 80f, true, false, 0f, 1f, 0f);
+            Assert(System.Math.Abs(staggeredHit.RawAfterResistance - 100f) < 1e-4f, "失衡态应承受 2x 伤害");
+
+            var parryHit = HitResolver.ResolveCombatHit(hit, undeadRes, 10f, 80f, false, true, 40f, 1.5f, 0.15f);
+            Assert(parryHit.Parried && parryHit.AttackerStaggered && parryHit.FinalHealthLoss == 0f && parryHit.StaminaCost == 0f,
+                "0.15s 内 50 伤害 <= 60 弹反力应触发完美弹反并反震攻击者失衡");
+        }
+
+        private static void TestEnvClockCycle()
+        {
+            var morning = EnvClock.Evaluate(300, 12345);  // 第 5 分钟（白昼）
+            var noon = EnvClock.Evaluate(630, 12345);     // 第 10.5 分钟（正午）
+            var night = EnvClock.Evaluate(1500, 12345);   // 第 25 分钟（黑夜）
+            var day2 = EnvClock.Evaluate(1850, 12345);    // 第 2 天
+
+            Assert(!morning.IsNight && !noon.IsNight && night.IsNight, "21分白昼/9分黑夜划分错误");
+            Assert(noon.SunElevationDeg > morning.SunElevationDeg && noon.SunElevationDeg > 55f, "正午太阳高度角异常");
+            Assert(night.SunElevationDeg < 0f && day2.DayNumber == 2, "夜间太阳角或天数递增异常");
+            float windLen = (float)System.Math.Sqrt(noon.WindDirX * noon.WindDirX + noon.WindDirZ * noon.WindDirZ);
+            Assert(System.Math.Abs(windLen - 1f) < 1e-4f && noon.WindStrength >= 0.1f, "风向矢量未归一化");
+        }
+
+        private static void TestSpawnSuppressionAndKeys()
+        {
+            var gen = new WorldGenerator("ShanHai");
+            var suppression = new[] { new SpawnSuppressionZone(0f, -18f, 20f) };
+            Assert(SpawnPlanner.IsSuppressed(5f, -15f, suppression), "归巢驿 20m 内必须被抑怪保护");
+            Assert(!SpawnPlanner.IsSuppressed(35f, -18f, suppression), "20m 保护圈外不应被抑制");
+
+            var nightSpiritRule = new SpawnRule
+            {
+                CreatureId = "forest_spirit",
+                DisplayName = "幽林山精",
+                Biome = BiomeType.TaoYuan,
+                SpawnDay = false,
+                SpawnNight = true,
+                RequiredGlobalKey = "defeated_t1_boss"
+            };
+            var keys = new HashSet<string>();
+            Assert(!SpawnPlanner.CanSpawnRuleApply(nightSpiritRule, BiomeType.TaoYuan, 16f, true, keys), "未斩 T1 妖王前不应满足进度刷怪");
+            keys.Add("defeated_t1_boss");
+            Assert(!SpawnPlanner.CanSpawnRuleApply(nightSpiritRule, BiomeType.TaoYuan, 16f, false, keys), "夜间专属怪白天不应刷出");
+            Assert(SpawnPlanner.CanSpawnRuleApply(nightSpiritRule, BiomeType.TaoYuan, 16f, true, keys), "夜间且具备 GlobalKey 应允许刷出");
+
+            bool found = SpawnPlanner.TryFindSpawnPoint(gen, nightSpiritRule, 0f, -18f, true, keys, suppression, new Random(42),
+                out float sx, out float sy, out float sz);
+            Assert(found && !SpawnPlanner.IsSuppressed(sx, sz, suppression) && sy >= 1.5f, "应在 20m 抑怪圈外找到合法陆地刷怪点");
+        }
+
+        private static void TestRaidGlobalKeysGate()
+        {
+            var raids = new[]
+            {
+                new RaidEventDefinition { Id = "raid_t1", WarningBanner = "林深起妖风", RequiredGlobalKey = "", ForbiddenGlobalKey = "defeated_t1_boss", AllowedBiome = BiomeType.TaoYuan },
+                new RaidEventDefinition { Id = "raid_t2", WarningBanner = "古冢阴气动", RequiredGlobalKey = "defeated_t1_boss", AllowedBiome = BiomeType.TaoYuan }
+            };
+
+            var keys = new HashSet<string>();
+            var beforeBoss = RaidPlanner.GetEligibleRaids(raids, BiomeType.TaoYuan, keys);
+            Assert(beforeBoss.Count == 1 && beforeBoss[0].Id == "raid_t1", "新手期仅允许触发 T1 袭击");
+
+            keys.Add("defeated_t1_boss");
+            var afterBoss = RaidPlanner.GetEligibleRaids(raids, BiomeType.TaoYuan, keys);
+            Assert(afterBoss.Count == 1 && afterBoss[0].Id == "raid_t2", "斩杀 T1 妖王后应切换为 T2 袭击");
+        }
+
+        private static void TestSkyDungeonGenerator()
+        {
+            var theme = DungeonGenerator.CreateBronzeTombTheme();
+            var layout = DungeonGenerator.Generate(2026, 850f, -640f, theme, minRooms: 8, maxRooms: 16);
+
+            Assert(layout != null && layout.Rooms.Count >= 8, $"高空地宫房间数不足：{layout?.Rooms.Count}");
+            Assert(System.Math.Abs(layout.EntranceWorldY - DungeonGenerator.SkyDungeonAltitudeY) < 1e-4f, "地宫应建于 y=5000m 高空");
+
+            bool hasObjective = false;
+            for (int i = 0; i < layout.Rooms.Count; i++)
+            {
+                var a = layout.Rooms[i];
+                if (a.IsObjectiveRoom) hasObjective = true;
+                for (int j = i + 1; j < layout.Rooms.Count; j++)
+                {
+                    var b = layout.Rooms[j];
+                    float dx = System.Math.Abs(a.CenterX - b.CenterX);
+                    float dz = System.Math.Abs(a.CenterZ - b.CenterZ);
+                    bool overlap = dx < (a.HalfX + b.HalfX - 0.21f) && dz < (a.HalfZ + b.HalfZ - 0.21f);
+                    Assert(!overlap, $"地宫房间 {i}({a.TemplateId}) 与 {j}({b.TemplateId}) 发生穿模重叠！");
+                }
+            }
+
+            Assert(hasObjective, "高空地宫未满足必刷核心秘宝房约束！");
+            Console.WriteLine($"       青铜古冢高空拼图（y={layout.EntranceWorldY}m）生成 {layout.Rooms.Count} 间零穿模房间，含核心秘宝房");
         }
     }
 }

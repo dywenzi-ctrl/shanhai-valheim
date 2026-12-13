@@ -40,6 +40,7 @@ namespace ShanHai.UnityRuntime
 
         public bool MenuOpen => _menu != ScreenMode.World;
         public bool Rested => _lodge.RestSeconds > 0;
+        public float MaxHealth => _meals != null ? _meals.MaxHealth : FoodStatusManager.BaseMaxHealth;
         public float Stamina { get; private set; } = FoodStatusManager.BaseMaxStamina;
         public bool Exhausted { get; private set; }
         public void DecorateRock(GameObject rock) => _view.DecorateRock(rock);

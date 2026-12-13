@@ -3,7 +3,8 @@
 --- !u!78 &1
 TagManager:
   serializedVersion: 2
-  tags: []
+  tags:
+  - Roof
   layers:
   - Default
   - TransparentFX
@@ -13,6 +14,19 @@ TagManager:
   - UI
   - 
   - 
+  - terrain
+  - piece
+  - piece_nonsolid
+  - character
+  - character_ghost
+  - 
+  - item
+  - static_solid
+  - vehicle
+  - 
+  - 
+  - 
+  - hitbox
   - 
   - 
   - 
@@ -23,20 +37,7 @@ TagManager:
   - 
   - 
   - 
-  - 
-  - 
-  - 
-  - 
-  - 
-  - 
-  - 
-  - 
-  - 
-  - 
-  - 
-  - 
-  - 
-  - 
+  - smoke
   m_SortingLayers:
   - name: Default
     uniqueID: 0

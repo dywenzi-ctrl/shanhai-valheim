@@ -23,12 +23,15 @@ namespace ShanHai.UnityRuntime
         private bool _first = true;
         private static readonly int Rain = Shader.PropertyToID("_RainIntensity");
         private static readonly int Wetness = Shader.PropertyToID("_RainWetness");
+        private static readonly int GlobalWind = Shader.PropertyToID("_GlobalWind");
+        private Color _clearSunColor;
 
         public void Initialize(Light sun)
         {
             _camera = GetComponent<Camera>();
             _sun = sun;
             _sunIntensity = sun.intensity;
+            _clearSunColor = sun.color;
             _clearFog = RenderSettings.fogColor;
             _clearDensity = RenderSettings.fogDensity;
             Shader shader = Resources.Load<Shader>("ShanHai/Atmosphere");
@@ -71,9 +74,19 @@ namespace ShanHai.UnityRuntime
             _ => new Color(.84f,1.02f,1.09f)
         };
 
-        public void Advance(BiomeType biome, double seconds, Vector3 player)
+        public void Advance(BiomeType biome, double seconds, Vector3 player, int worldSeed = 0)
         {
             float dt = Time.deltaTime;
+            // 接入 EnvClock 30 分钟昼夜节律（开局偏移 220 秒落在清晨，保留飞檐晨光视角）
+            EnvStateSnapshot env = EnvClock.Evaluate(seconds + 220.0, worldSeed);
+            if (_sun != null)
+            {
+                float pitch = env.IsNight ? Mathf.Abs(env.SunElevationDeg) : env.SunElevationDeg;
+                _sun.transform.rotation = Quaternion.Euler(Mathf.Clamp(pitch, 8f, 65f), env.SunAzimuthDeg, 0f);
+                _sun.color = env.IsNight ? new Color(0.56f, 0.68f, 0.92f) : _clearSunColor;
+            }
+            Shader.SetGlobalVector(GlobalWind, new Vector4(env.WindDirX, 0f, env.WindDirZ, env.WindStrength));
+
             _grade = Color.Lerp(_grade,Tone(biome),_first ? 1 : 1-Mathf.Exp(-dt*.66f));
             float phase = (float)(seconds % 360);
             float target = Mathf.SmoothStep(0,1,Mathf.InverseLerp(120,144,phase)) *
@@ -85,14 +98,15 @@ namespace ShanHai.UnityRuntime
             _wetness = _first ? target : Mathf.MoveTowards(_wetness,_rain,dt*(_rain>_wetness ? .19f : .052f));
             _first = false;
             bool sheltered = _rain > 0 && Physics.Raycast(player,Vector3.up,30,
-                Physics.DefaultRaycastLayers,QueryTriggerInteraction.Ignore);
+                ShanHaiLayers.SolidWorldMask,QueryTriggerInteraction.Ignore);
             _streaks = Mathf.MoveTowards(_streaks,sheltered ? 0 : _rain,dt*2);
             Shader.SetGlobalVector("_MorningSun",-_sun.transform.forward);
             Shader.SetGlobalFloat(Rain,_rain);
             Shader.SetGlobalFloat(Wetness,_wetness);
             RenderSettings.fogDensity = _clearDensity * (1+_rain*.67f);
-            RenderSettings.fogColor = Color.Lerp(_clearFog,new Color(.53f,.65f,.68f),_rain);
-            _sun.intensity = _sunIntensity * (1-.54f*_rain);
+            Color baseFog = env.IsNight ? new Color(.14f, .19f, .27f) : _clearFog;
+            RenderSettings.fogColor = Color.Lerp(baseFog,new Color(.42f,.52f,.56f),_rain);
+            _sun.intensity = _sunIntensity * env.DaylightFactor * (1-.54f*_rain);
         }
 
         private static RenderTexture Buffer(int width, int height, RenderTextureFormat format)

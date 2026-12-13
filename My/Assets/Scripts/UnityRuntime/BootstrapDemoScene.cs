@@ -1,4 +1,5 @@
 using System.IO;
+using ShanHai.Core.Gameplay;
 using ShanHai.Core.Persistence;
 using ShanHai.Core.World;
 using UnityEngine;
@@ -29,6 +30,8 @@ namespace ShanHai.UnityRuntime
         private ShanHaiAtmosphere _atmosphere;
         private Light _sun;
         private SurvivalDemo _survival;
+        private CombatActor _playerActor;
+        private WildSpawner _wildSpawner;
 
         private float _yaw;
         private float _pitch = 7.5f;
@@ -91,6 +94,34 @@ namespace ShanHai.UnityRuntime
 
             _zoneManager.OnHarvest = _survival.Drop;
             _zoneManager.OnGroundChanged = _survival.RefreshGround;
+
+            // 8. 接入统一 HitData 战斗角色底盘与 20m 抑怪生态刷怪器（SpawnSystem）
+            _playerActor = _player.gameObject.AddComponent<CombatActor>();
+            _playerActor.DisplayName = "行脚匠";
+            _playerActor.Faction = WorldFaction.Player;
+            _playerActor.MaxHealth = _survival.MaxHealth;
+            _playerActor.Health = _playerActor.MaxHealth;
+            _playerActor.Armor = 12f;
+            _playerActor.BlockPower = 30f;
+            _playerActor.ParryMultiplier = 1.5f;
+            _playerActor.OnHitReceived += (res, attacker) =>
+            {
+                if (res.Parried) _survival.Notify($"完美弹反！震晕{attacker?.DisplayName ?? "敌方"}（2倍易伤）");
+                else if (res.FinalHealthLoss > 0f) _survival.Notify($"受创 -{res.FinalHealthLoss:F0} 气血（剩余 {_playerActor.Health:F0}/{_playerActor.MaxHealth:F0}）");
+            };
+            _playerActor.OnDied += _ =>
+            {
+                _playerActor.ReviveFull();
+                _controller.enabled = false;
+                _player.position = new Vector3(0f, _generator.GetHeight(0f, -10f) + 1.5f, -10f);
+                _controller.enabled = true;
+                _survival.Notify("重伤退回归巢驿，气血已复原");
+            };
+
+            var spawnerGo = new GameObject("WildSpawner");
+            spawnerGo.transform.SetParent(transform, false);
+            _wildSpawner = spawnerGo.AddComponent<WildSpawner>();
+            _wildSpawner.Initialize(_generator, _saveState, _player, _playerActor, _survival.Drop, _survival.Notify);
         }
 
         private void Update()
@@ -165,7 +196,18 @@ namespace ShanHai.UnityRuntime
             _saveState.Meta.ElapsedWorldSeconds += Time.deltaTime;
             if (Input.GetKeyDown(KeyCode.F2)) _survival.Notify(_atmosphere.ToggleEffects());
             if (Input.GetKeyDown(KeyCode.F3)) _survival.Notify(_atmosphere.CycleWeather());
-            _atmosphere.Advance(biome, _saveState.Meta.ElapsedWorldSeconds, _player.position);
+            if (Input.GetKeyDown(KeyCode.F4))
+            {
+                _saveState.Meta.ElapsedWorldSeconds += 225.0; // 快进 1/8 昼夜周期便于实测昼夜变化
+                EnvStateSnapshot snap = EnvClock.Evaluate(_saveState.Meta.ElapsedWorldSeconds + 220.0, _generator.Seed);
+                _survival.Notify($"第 {snap.DayNumber} 日 · {(snap.IsNight ? "入夜（山精活跃）" : "白昼")}");
+            }
+            if (_playerActor != null)
+            {
+                _playerActor.SetBlocking(!menu && Input.GetKey(KeyCode.V));
+                _playerActor.SyncMaxHealth(_survival.MaxHealth, _survival.Rested ? 2.2f : 0.8f);
+            }
+            _atmosphere.Advance(biome, _saveState.Meta.ElapsedWorldSeconds, _player.position, _generator.Seed);
 
             // 屋檐、门楣和墙面遮挡时收近相机，离开后平滑拉远。
             Vector3 focus = _player.position + Vector3.up * .93f;
@@ -208,16 +250,34 @@ namespace ShanHai.UnityRuntime
 
             if (leftClick)
             {
+                // 1. 统一 HitData 战斗攻击（命中野生生物/山精，失衡态触发 2x 暴击）
+                var targetActor = hit.collider.GetComponentInParent<CombatActor>();
+                if (targetActor != null && targetActor != _playerActor && !targetActor.IsDead)
+                {
+                    var slash = HitData.CreateMeleeSlash(22f, WorldFaction.Player, 4.5f);
+                    bool wasStaggered = targetActor.IsStaggered;
+                    HitResolution res = targetActor.ReceiveHit(in slash, _playerActor);
+                    WildCreatureAI.BroadcastNoise(hit.point, 18f, _playerActor);
+                    if (!targetActor.IsDead)
+                    {
+                        string tag = wasStaggered ? "【失衡2倍暴击】" : (res.TargetStaggered ? "【震晕失衡】" : "");
+                        _survival.Notify($"{tag}击中{targetActor.DisplayName} -{res.FinalHealthLoss:F0}（剩余 {targetActor.Health:F0}）");
+                    }
+                    return;
+                }
                 var tree = hit.collider.GetComponent<TreeBase>();
                 if (tree != null)
                 {
-                    tree.ApplyDamage(35f, ray.direction);
+                    var chop = HitData.CreateChop(35f, 0);
+                    tree.ApplyDamage(chop.Damage.Chop, ray.direction);
+                    WildCreatureAI.BroadcastNoise(hit.point, 20f, _playerActor);
                     _survival.Notify(tree.Health <= 0 ? "竹木已倒，靠近木料按 G 拾取" : "再砍一次即可伐倒");
                     return;
                 }
                 var rock = hit.collider.GetComponent<MineableRock>();
                 if (rock != null)
                 {
+                    WildCreatureAI.BroadcastNoise(hit.point, 22f, _playerActor);
                     _survival.Notify(rock.Hit() ? "岩块破碎，靠近石料按 G 拾取" : "再敲一次即可破岩");
                     return;
                 }

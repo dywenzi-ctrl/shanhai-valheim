@@ -17,6 +17,7 @@ namespace ShanHai.UnityRuntime
             Definition = definition;
             Record = record;
             Node = node;
+            ShanHaiLayers.SetRecursively(gameObject, ShanHaiLayers.Piece);
             Snaps = System.Array.ConvertAll(definition.snaps, transform.TransformPoint);
         }
     }
