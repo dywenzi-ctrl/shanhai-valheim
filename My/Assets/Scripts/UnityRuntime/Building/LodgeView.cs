@@ -21,10 +21,6 @@ namespace ShanHai.UnityRuntime
         private Transform _bird;
         private Transform _leftWing;
         private Transform _rightWing;
-        private Transform _traveller;
-        private Transform _leftLeg;
-        private Transform _rightLeg;
-        private float _stride;
         private Light _light;
         private AudioSource _chime;
         private AudioClip _note;
@@ -85,9 +81,6 @@ namespace ShanHai.UnityRuntime
             _mineral.gameObject.SetActive(false);
             _pine.gameObject.SetActive(false);
             _bamboo.gameObject.SetActive(false);
-            _traveller = Pivot("Traveller", player, Vector3.down);
-            _leftLeg = Pivot("LeftFoot", player, Vector3.down * .35f, .65f);
-            _rightLeg = Pivot("RightFoot", player, Vector3.down * .35f, .65f);
             if (!Available) return;
             foreach (string part in new[] { "Hall", "Grove", "Basin", "Tiles", "Screens", "Lotus", "Lanterns" })
                 Pivot(part, transform, Vector3.zero);
@@ -186,11 +179,10 @@ namespace ShanHai.UnityRuntime
             foreach (MeshRenderer renderer in source.GetComponentsInChildren<MeshRenderer>(true))
             {
                 renderer.sharedMaterial = _paint;
-                if (renderer.name == "Grove" || renderer.name == "Bamboo" || renderer.name == "Pine" || renderer.name == "JianMu" || renderer.name == "Traveller")
+                if (renderer.name == "Grove" || renderer.name == "Bamboo" || renderer.name == "Pine" || renderer.name == "JianMu")
                 {
                     var wind = new MaterialPropertyBlock();
-                    if (renderer.name == "Traveller") wind.SetFloat("_Trim",1);
-                    else wind.SetFloat("_Wind", 1);
+                    wind.SetFloat("_Wind", 1);
                     if (renderer.name == "JianMu") wind.SetFloat("_Sacred",1);
                     renderer.SetPropertyBlock(wind);
                 }
@@ -343,13 +335,6 @@ namespace ShanHai.UnityRuntime
 
         public void Animate(float speed, bool home)
         {
-            _stride += speed * Time.deltaTime * 2.5f;
-            float walk = Mathf.Clamp01(speed / 2);
-            float swing = Mathf.Sin(_stride) * 29 * walk;
-            _leftLeg.localRotation = Quaternion.Euler(swing,0,0);
-            _rightLeg.localRotation = Quaternion.Euler(-swing,0,0);
-            _traveller.localPosition = Vector3.down * (1 - .044f*walk*Mathf.Abs(Mathf.Sin(_stride)) - .009f*Mathf.Sin(Time.time*2.4f));
-            _traveller.localRotation = Quaternion.Euler(walk * 6, 4 * walk * Mathf.Sin(_stride), swing * .064f);
             if (!Available) return;
             float t = Time.time;
             float phase = t * .65f;

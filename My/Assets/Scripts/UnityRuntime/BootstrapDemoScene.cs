@@ -36,7 +36,8 @@ namespace ShanHai.UnityRuntime
         private float _yaw;
         private float _pitch = 7.5f;
         private float _verticalVelocity;
-        private float _cameraDistance = 6f;
+        private float _cameraDistance = 4.85f;
+        private float _zoom = 4.85f;
 
         private void Start()
         {
@@ -75,7 +76,7 @@ namespace ShanHai.UnityRuntime
             var distantGo = new GameObject("DistantTerrain_20km");
             distantGo.AddComponent<DistantTerrainMesh>().Build(_generator, terrainMat);
 
-            _survival = new GameObject("山海遗梦").AddComponent<SurvivalDemo>();
+            _survival = new GameObject("荒墟").AddComponent<SurvivalDemo>();
             _survival.transform.SetParent(transform, false);
             _survival.Initialize(_saveState, _player, _mainCam, _generator, SaveGame);
             _yaw = _player.eulerAngles.y - 7f;
@@ -92,36 +93,51 @@ namespace ShanHai.UnityRuntime
             _zoneManager.KeepClearOfGrass = _survival.KeepClearOfGrass;
             _zoneManager.Initialize(_generator, _saveState, _player, terrainMat);
 
+            _survival.Warp = Warp;
             _zoneManager.OnHarvest = _survival.Drop;
             _zoneManager.OnGroundChanged = _survival.RefreshGround;
 
             // 8. 接入统一 HitData 战斗角色底盘与 20m 抑怪生态刷怪器（SpawnSystem）
-            _playerActor = _player.gameObject.AddComponent<CombatActor>();
-            _playerActor.DisplayName = "行脚匠";
+            _playerActor = _player.GetComponent<CombatActor>();
+            _playerActor.DisplayName = "巡荒者";
             _playerActor.Faction = WorldFaction.Player;
             _playerActor.MaxHealth = _survival.MaxHealth;
-            _playerActor.Health = _playerActor.MaxHealth;
             _playerActor.Armor = 12f;
             _playerActor.BlockPower = 30f;
             _playerActor.ParryMultiplier = 1.5f;
             _playerActor.OnHitReceived += (res, attacker) =>
             {
+                if (res.FinalHealthLoss > 0f) _survival.Wound();
                 if (res.Parried) _survival.Notify($"完美弹反！震晕{attacker?.DisplayName ?? "敌方"}（2倍易伤）");
                 else if (res.FinalHealthLoss > 0f) _survival.Notify($"受创 -{res.FinalHealthLoss:F0} 气血（剩余 {_playerActor.Health:F0}/{_playerActor.MaxHealth:F0}）");
             };
             _playerActor.OnDied += _ =>
             {
                 _playerActor.ReviveFull();
-                _controller.enabled = false;
-                _player.position = new Vector3(0f, _generator.GetHeight(0f, -10f) + 1.5f, -10f);
-                _controller.enabled = true;
+                _survival.Retreat();
                 _survival.Notify("重伤退回归巢驿，气血已复原");
             };
 
             var spawnerGo = new GameObject("WildSpawner");
             spawnerGo.transform.SetParent(transform, false);
             _wildSpawner = spawnerGo.AddComponent<WildSpawner>();
+            _wildSpawner.Expedition = _survival;
             _wildSpawner.Initialize(_generator, _saveState, _player, _playerActor, _survival.Drop, _survival.Notify);
+        }
+
+        private void Warp(Vector3 destination, float yaw)
+        {
+            _controller.enabled = false;
+            _verticalVelocity = 0;
+            _player.position = destination;
+            _yaw = yaw;
+            _pitch = 8;
+            for (int x = -1; x <= 1; x++)
+            for (int z = -1; z <= 1; z++)
+                _zoneManager.BuildZoneImmediately(WorldGenerator.WorldToZone(destination.x+x*7, destination.z+z*7));
+            _zoneManager.ForceRefreshAroundPlayer();
+            Physics.SyncTransforms();
+            _controller.enabled = true;
         }
 
         private void Update()
@@ -173,9 +189,16 @@ namespace ShanHai.UnityRuntime
             _player.rotation = Quaternion.Euler(0f, _yaw, 0f);
             float h = menu ? 0 : Input.GetAxisRaw("Horizontal");
             float v = menu || SaveShortcut() ? 0 : Input.GetAxisRaw("Vertical");
+            bool sailing = _survival.Sailing;
+            if (sailing)
+            {
+                _yaw += h * 73 * Time.deltaTime;
+                _player.rotation = Quaternion.Euler(0,_yaw,0);
+                h = 0;
+            }
             Vector3 move = (_player.forward * v + _player.right * h).normalized;
-            bool running = Input.GetKey(KeyCode.LeftShift) && !_survival.Exhausted;
-            float speed = running ? 8.4f : 4.3f;
+            bool running = !sailing && Input.GetKey(KeyCode.LeftShift) && !_survival.Exhausted;
+            float speed = sailing ? _survival.BoatSpeed : running ? (_survival.Fleet ? 10.2f : 8.4f) : 4.3f;
 
             if (_controller.isGrounded && _verticalVelocity < 0f)
             {
@@ -187,7 +210,19 @@ namespace ShanHai.UnityRuntime
             }
 
             _verticalVelocity -= 20f * Time.deltaTime;
+            if (sailing) _verticalVelocity = (1.33f-_player.position.y)*8;
+            else if (_player.position.y < .48f)
+            {
+                _verticalVelocity = Mathf.Max(_verticalVelocity, (.48f-_player.position.y)*6);
+                speed *= _survival.Swimmer ? .92f : .53f;
+            }
             Vector3 velocity = move * speed + Vector3.up * _verticalVelocity;
+            if (sailing)
+            {
+                Vector3 next=_player.position+velocity*Time.deltaTime;
+                if (next.z<9910 || next.z>9988) velocity.z=0;
+                if (next.x< -250 || next.x> -35) velocity.x=0;
+            }
             _controller.Move(velocity * Time.deltaTime);
             Vector3 travelled = _controller.velocity;
             travelled.y = 0;
@@ -204,20 +239,26 @@ namespace ShanHai.UnityRuntime
             }
             if (_playerActor != null)
             {
-                _playerActor.SetBlocking(!menu && Input.GetKey(KeyCode.V));
-                _playerActor.SyncMaxHealth(_survival.MaxHealth, _survival.Rested ? 2.2f : 0.8f);
+                _playerActor.SetBlocking(_survival.Guarding);
+                _playerActor.SyncMaxHealth(_survival.MaxHealth);
+                _playerActor.Armor = 12f + _survival.GearBonus;
             }
             _atmosphere.Advance(biome, _saveState.Meta.ElapsedWorldSeconds, _player.position, _generator.Seed);
 
+            if (_survival.Farsight) RenderSettings.fogDensity *= .65f;
+
             // 屋檐、门楣和墙面遮挡时收近相机，离开后平滑拉远。
-            Vector3 focus = _player.position + Vector3.up * .93f;
+            Vector3 focus = _player.position + Vector3.up * (sailing ? 1.4f : Mathf.Lerp(.44f,.93f,(_zoom-2.2f)/2.65f));
             // 肩后偏移，人物让出鼠标操作区。贴墙时先缩回偏移量。
-            if (!Physics.SphereCast(focus, .2f, _player.right, out _, .84f, Physics.DefaultRaycastLayers))
-                focus += _player.right * .84f;
+            float shoulder = Mathf.Min(.84f,_zoom*.18f);
+            if (!Physics.SphereCast(focus, .2f, _player.right, out _, shoulder, ShanHaiLayers.SolidWorldMask))
+                focus += _player.right * shoulder;
             Vector3 direction = Quaternion.Euler(_pitch, _yaw, 0f) * Vector3.back;
-            float distance = 6.35f;
+            if (!menu && !sailing)
+                _zoom=Mathf.Clamp(_zoom-Input.mouseScrollDelta.y*.42f,2.2f,7.5f);
+            float distance = sailing ? 8f : _zoom;
             if (Physics.SphereCast(focus, .17f, direction, out RaycastHit obstacle, distance,
-                Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+                ShanHaiLayers.SolidWorldMask, QueryTriggerInteraction.Ignore))
                 distance = Mathf.Max(.14f, obstacle.distance - .08f);
             _cameraDistance = Mathf.Min(distance, _cameraDistance + Time.deltaTime * 9);
             _mainCam.transform.position = focus + direction * _cameraDistance;
@@ -254,7 +295,8 @@ namespace ShanHai.UnityRuntime
                 var targetActor = hit.collider.GetComponentInParent<CombatActor>();
                 if (targetActor != null && targetActor != _playerActor && !targetActor.IsDead)
                 {
-                    var slash = HitData.CreateMeleeSlash(22f, WorldFaction.Player, 4.5f);
+                    _survival.Swing();
+                    var slash = HitData.CreateMeleeSlash(22f + _survival.GearBonus, WorldFaction.Player, 4.5f);
                     bool wasStaggered = targetActor.IsStaggered;
                     HitResolution res = targetActor.ReceiveHit(in slash, _playerActor);
                     WildCreatureAI.BroadcastNoise(hit.point, 18f, _playerActor);
@@ -268,7 +310,8 @@ namespace ShanHai.UnityRuntime
                 var tree = hit.collider.GetComponent<TreeBase>();
                 if (tree != null)
                 {
-                    var chop = HitData.CreateChop(35f, 0);
+                    _survival.Gather();
+                    var chop = HitData.CreateChop(_survival.Woodsman ? 65f : 35f, 0);
                     tree.ApplyDamage(chop.Damage.Chop, ray.direction);
                     WildCreatureAI.BroadcastNoise(hit.point, 20f, _playerActor);
                     _survival.Notify(tree.Health <= 0 ? "竹木已倒，靠近木料按 G 拾取" : "再砍一次即可伐倒");
@@ -277,8 +320,9 @@ namespace ShanHai.UnityRuntime
                 var rock = hit.collider.GetComponent<MineableRock>();
                 if (rock != null)
                 {
+                    _survival.Gather();
                     WildCreatureAI.BroadcastNoise(hit.point, 22f, _playerActor);
-                    _survival.Notify(rock.Hit() ? "岩块破碎，靠近石料按 G 拾取" : "再敲一次即可破岩");
+                    _survival.Notify((rock.Hit() || (_survival.Woodsman && rock.Hit())) ? "岩块破碎，靠近石料按 G 拾取" : "再敲一次即可破岩");
                     return;
                 }
             }
@@ -346,7 +390,7 @@ namespace ShanHai.UnityRuntime
 
         private void CreatePlayer(Vector3 spawnPos)
         {
-            var playerGo = new GameObject("行脚匠");
+            var playerGo = new GameObject("巡荒者");
             playerGo.layer = 2; // 相机和鼠标查询忽略自身，角色仍参与移动碰撞。
             playerGo.transform.position = spawnPos;
             _controller = playerGo.AddComponent<CharacterController>();

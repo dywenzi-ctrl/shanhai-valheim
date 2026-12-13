@@ -107,6 +107,7 @@ namespace ShanHai.UnityRuntime
             while (uploaded < MaxMeshUploadsPerFrame && _completedBuilds.TryDequeue(out HeightmapData data))
             {
                 _pendingZones.Remove(data.Zone);
+                if (_activeChunks.ContainsKey(data.Zone)) continue;
 
                 // 如果玩家已经跑远则直接丢弃
                 if (System.Math.Abs(data.Zone.X - _lastCenterZone.X) > ActiveRadius ||
@@ -269,6 +270,7 @@ namespace ShanHai.UnityRuntime
                 string harvestKey = $"m2.harvest.{data.Zone.X}.{data.Zone.Z}.{i}";
                 if (SaveState?.Meta.GlobalKeys.Contains(harvestKey) == true) continue;
                 Vector3 ground = new Vector3(wx, wy, wz);
+                if (KeepClearOfGrass?.Invoke(ground)==true) continue;
 
                 if (i < 14 && biome != BiomeType.KunLun)
                 {

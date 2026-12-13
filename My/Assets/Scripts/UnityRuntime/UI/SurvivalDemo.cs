@@ -32,10 +32,9 @@ namespace ShanHai.UnityRuntime
         private EntityData _nearest;
         private int _benchLevel;
 
-        private Renderer[] _avatar;
         public void ShowPlayer(bool visible)
         {
-            foreach (Renderer part in _avatar) part.enabled = visible;
+            _hero.Root.gameObject.SetActive(visible);
         }
 
         public bool MenuOpen => _menu != ScreenMode.World;
@@ -45,8 +44,8 @@ namespace ShanHai.UnityRuntime
         public bool Exhausted { get; private set; }
         public void DecorateRock(GameObject rock) => _view.DecorateRock(rock);
         public void DecorateTree(GameObject tree, bool bamboo) => _view.DecorateTree(tree, bamboo);
-        public bool Protects(Vector3 point, float radius) => _view.Protects(point, radius);
-        public bool KeepClearOfGrass(Vector3 point) => _view.Reserves(point);
+        public bool Protects(Vector3 point, float radius) => _view.Protects(point, radius) || Flat(point-_altar)<radius+3;
+        public bool KeepClearOfGrass(Vector3 point) => _view.Reserves(point) || Flat(point-_altar)<3;
 
         private bool AtDoor => (_view.Door - _player.position).sqrMagnitude <= 16;
         private bool CanStore => _view.Available && _lodge.Complete && _view.Inside(_player.position);
@@ -77,6 +76,8 @@ namespace ShanHai.UnityRuntime
             }
             else
             {
+                _route = new Pilgrimage(_playerData);
+                if (_route.Has(0)) _bag.UnlockCarryingBonus();
                 foreach (ItemId item in Backpack.Items)
                 {
                     _bag.AddUpTo(new ItemAmount(item, _playerData.GetInt($"count.{(int)item}")));
@@ -91,7 +92,7 @@ namespace ShanHai.UnityRuntime
             _view.Initialize(save, _playerData, generator, player, this, _lodge);
             foreach (EntityData record in save.Entities.Values)
                 if (record.GetString("m2.kind") == "drop") ShowDrop(record);
-            _avatar = player.GetComponentsInChildren<Renderer>();
+            _route ??= new Pilgrimage(_playerData);
             _build = new BuildingSystem(save, transform, _view, Drop);
             GroupCatalog();
             if (_view.Available)
@@ -102,6 +103,7 @@ namespace ShanHai.UnityRuntime
                 controller.enabled = true;
             }
             if (!_view.Available) Notify("祭坛四周的宅地已有改造，已保留原有家园。");
+            InitializeRoute(generator);
             _font = Font.CreateDynamicFontFromOSFont(new[] { "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "SimHei", "Arial" }, 16);
         }
 
@@ -110,13 +112,15 @@ namespace ShanHai.UnityRuntime
             _build.FlushBatch();
             _biome = biome;
             float dt = Time.deltaTime;
+            if (MenuOpen) dt=0;
             _lodge.Tick(dt);
             _meals.Tick(dt);
             float change = running && speed > .1f ? -12f : Rested ? 20f : 10f;
-            Stamina = Mathf.Clamp(Stamina + dt * change, 0f, FoodStatusManager.BaseMaxStamina);
+            Stamina = Mathf.Clamp(Stamina + dt * change, 0f, _meals.MaxStamina);
             if (Stamina <= 0) Exhausted = true;
             if (Stamina > 15) Exhausted = false;
             _view.Animate(speed, _lodge.Complete);
+            AdvanceRoute(speed,dt);
         }
 
         private void Dine(int index)
@@ -171,6 +175,7 @@ namespace ShanHai.UnityRuntime
                 return true;
             }
 
+            if (JourneyInput()) { _build.Hide(); return true; }
             _nearest = NearestDrop();
             if (Input.GetKeyDown(KeyCode.G))
             {
@@ -280,6 +285,11 @@ namespace ShanHai.UnityRuntime
 
         public void WritePack()
         {
+            if (_route!=null)
+            {
+                _route.Write(_playerData);
+                _playerData.SetFloat("hx.health",_hp);
+            }
             _lodge?.WriteTime();
             _meals?.Write(_playerData);
             foreach (ItemId item in Backpack.Items)
@@ -291,6 +301,9 @@ namespace ShanHai.UnityRuntime
 
         private void OnDestroy()
         {
+            _models?.Dispose();
+            if (_islandMesh!=null) Destroy(_islandMesh);
+            if (_tone!=null) Destroy(_tone);
             _build?.Dispose();
             if (_font != null) Destroy(_font);
             if (_serif != null) Destroy(_serif);

@@ -172,6 +172,7 @@ namespace ShanHai.UnityRuntime
                 else
                 {
                     _mpb.SetColor("_StabilityTint", tint);
+                    _mpb.SetFloat("_Glow",1.7f);
                     renderers[i].SetPropertyBlock(_mpb);
                 }
             }

@@ -9,7 +9,7 @@ namespace ShanHai.UnityRuntime
 {
     internal sealed partial class SurvivalDemo
     {
-        private enum ScreenMode { World, Bag, Catalog, Guide }
+        private enum ScreenMode { World, Bag, Catalog, Guide, Journey }
         private ScreenMode _menu;
         private ScreenMode _returnTo;
         private static readonly string[] Tabs = { "台基与工坊", "梁柱", "门窗与围墙", "屋面" };
@@ -39,6 +39,14 @@ namespace ShanHai.UnityRuntime
         private bool MenuInput()
         {
             bool close = Input.GetKeyDown(KeyCode.Escape) || Input.GetKeyDown(KeyCode.JoystickButton1);
+            if (Input.GetKeyDown(KeyCode.J) || _menu==ScreenMode.Journey && close)
+            {
+                if (_menu==ScreenMode.Journey) CloseJournal();
+                else OpenJournal();
+                return true;
+            }
+            if (_menu==ScreenMode.Journey) return true;
+            if (Sailing && _menu==ScreenMode.World) return true;
             if (Input.GetKeyDown(KeyCode.F1) || Input.GetKeyDown(KeyCode.JoystickButton7))
             {
                 if (_menu == ScreenMode.Guide) _menu = _returnTo;
@@ -317,8 +325,8 @@ namespace ShanHai.UnityRuntime
                 Paint(new Rect(0,0,986,620),Color.white,_silk);
                 Border(new Rect(7,7,972,606),Divider);
                 Border(new Rect(11,11,964,598),Divider);
-                string title = _menu == ScreenMode.Guide ? "行 旅 指 南" : _menu == ScreenMode.Bag ? "行 囊" : "营 造 谱";
-                Seal(37,30,_menu == ScreenMode.Guide ? "问" : _menu == ScreenMode.Bag ? "藏" : "造");
+                string title = _menu==ScreenMode.Journey ? "荒 墟  ·  巡 荒 志" : _menu == ScreenMode.Guide ? "行 旅 指 南" : _menu == ScreenMode.Bag ? "行 囊" : "营 造 谱";
+                Seal(37,30,_menu==ScreenMode.Journey ? "禹" : _menu == ScreenMode.Guide ? "问" : _menu == ScreenMode.Bag ? "藏" : "造");
                 Text(new Rect(85,22,265,50),title,33,Paper,TextAnchor.MiddleLeft,true);
                 Paint(new Rect(36,83,914,1),Divider);
                 foreach (float x in new[] { 17f, 969f })
@@ -329,8 +337,9 @@ namespace ShanHai.UnityRuntime
                 }
                 if (_menu == ScreenMode.Bag) DrawBag();
                 else if (_menu == ScreenMode.Catalog) DrawCatalog();
+                else if (_menu==ScreenMode.Journey) DrawJournal();
                 else DrawGuide();
-                if (Button(new Rect(837,30,112,36),"返回   Esc"))
+                if (_menu!=ScreenMode.Journey && Button(new Rect(837,30,112,36),"返回   Esc"))
                     _menu = _menu == ScreenMode.Guide ? _returnTo : ScreenMode.World;
                 GUI.EndGroup();
             }
@@ -340,7 +349,8 @@ namespace ShanHai.UnityRuntime
 
         private void DrawWorld(float w,float h)
         {
-            if (_view.Available)
+            if (!_view.Available || !_lodgeTrack || Fighting || Sailing) DrawMission(w);
+            else
             {
                 bool home = _lodge.Complete;
                 Paint(new Rect(0,21,445,home ? 103 : 146),Color.white,_wash);
@@ -401,7 +411,7 @@ namespace ShanHai.UnityRuntime
             Paint(new Rect(31,h-60,222,5),Cell);
             Paint(new Rect(31,h-60,222*Stamina/_meals.MaxStamina,5),Exhausted ? Gold : Jade);
             string rest = Rested ? $"   静养 {Mathf.CeilToInt(_lodge.RestSeconds/60f)} 分" : "";
-            Text(new Rect(31,h-53,320,26),$"体力 {Stamina:F0}/{_meals.MaxStamina:F0}   气血上限 {_meals.MaxHealth:F0}{rest}",14,Jade);
+            Text(new Rect(31,h-53,320,26),$"体力 {Stamina:F0}/{_meals.MaxStamina:F0}   气血 {_hp:F0}/{_meals.MaxHealth:F0}{rest}",14,Jade);
             if (_hammer)
             {
                 BuildDefinition def = _build.Definitions[_build.Selected];
@@ -421,6 +431,7 @@ namespace ShanHai.UnityRuntime
             }
             else
             {
+                Key(w-493,h-72,"J","巡荒志");
                 Key(w-359,h-72,"B","营造");
                 Key(w-252,h-72,"Tab","行囊");
                 Key(w-138,h-72,"F1","操作");
@@ -586,7 +597,7 @@ namespace ShanHai.UnityRuntime
         {
             string[] controls =
             {
-                "WASD  行走    Shift  疾跑    空格  跳跃", "按住鼠标右键转动视角",
+                "WASD  行走    Shift  疾跑    空格  跳跃", "按住鼠标右键转向    滚轮拉近或拉远",
                 "左键  伐木、采石或挖地    G  拾取", "E 或中键  垫高地面    F  铺路",
                 "B  取出或收起建造锤    Q  营造谱", "R  旋转    按住 Alt  自由放置",
                 "左键  放置构件    中键  拆除并返还材料", "Tab  行囊、工作台与家仓",
@@ -599,7 +610,7 @@ namespace ShanHai.UnityRuntime
                 Paint(new Rect(x,y,426,66),Cell);
                 Text(new Rect(x+21,y,392,66),controls[i],17,Paper);
             }
-            Footer("1 / 2 / 3  驿内用膳    F2  光影对比    F3  切换天气    F1  收起指南    Esc  返回");
+            Footer("1 / 2 / 3  驿内用膳    J  巡荒志    L  追踪归巢驿    F2 光影    F3 天气    F1  收起指南    Esc  返回");
         }
     }
 }

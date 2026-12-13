@@ -89,9 +89,27 @@ namespace ShanHai.UnityRuntime
             }
         }
 
+        private SurvivalDemo _expedition;
+        private TravellerModels.Figure _body;
+        private Vector3 _previous;
+        internal void Bind(SurvivalDemo expedition,TravellerModels.Figure body)
+        {
+            _expedition=expedition;
+            _body=body;
+            _previous=transform.position;
+        }
+
+        private void LateUpdate()
+        {
+            if (_body==null || _expedition.PauseWildlife) return;
+            float speed=(transform.position-_previous).magnitude/Mathf.Max(Time.deltaTime,.001f);
+            _body.Roam(Time.time,Mathf.Clamp01(speed/3),_windingUp ? .77f : 0);
+            _previous=transform.position;
+        }
+
         private void Update()
         {
-            if (_actor == null || _actor.IsDead) return;
+            if (_actor == null || _actor.IsDead || (_expedition!=null && _expedition.PauseWildlife)) return;
 
             float dt = Time.deltaTime;
             if (_cooldownRemaining > 0f) _cooldownRemaining -= dt;

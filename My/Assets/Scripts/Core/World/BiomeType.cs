@@ -63,20 +63,20 @@ namespace ShanHai.Core.World
             switch (biome)
             {
                 case BiomeType.TaoYuan:
-                    return new BiomeInfo(biome, "桃源翠野", 1, 114, 176, 98);
+                    return new BiomeInfo(biome, "青丘浅麓", 1, 114, 176, 98);
                 case BiomeType.YouHuang:
-                    return new BiomeInfo(biome, "幽篁古林", 2, 46, 99, 76);
+                    return new BiomeInfo(biome, "玄幽林", 2, 46, 99, 76);
                 case BiomeType.YunMeng:
-                    return new BiomeInfo(biome, "云梦瘴泽", 3, 88, 97, 74);
+                    return new BiomeInfo(biome, "郁土泽", 3, 88, 97, 74);
                 case BiomeType.KunLun:
-                    return new BiomeInfo(biome, "昆仑雪岭", 4, 224, 234, 242);
+                    return new BiomeInfo(biome, "层冰岑", 4, 224, 234, 242);
                 case BiomeType.DaMo:
-                    return new BiomeInfo(biome, "大漠丹霞", 5, 196, 134, 78);
+                    return new BiomeInfo(biome, "赤壤原", 5, 196, 134, 78);
                 case BiomeType.XianZhang:
-                    return new BiomeInfo(biome, "云海仙嶂", 6, 112, 104, 152);
+                    return new BiomeInfo(biome, "迷岚谷", 6, 112, 104, 152);
                 case BiomeType.Ocean:
                 default:
-                    return new BiomeInfo(BiomeType.Ocean, "东海沧溟", 0, 32, 82, 114);
+                    return new BiomeInfo(BiomeType.Ocean, "归墟极海", 0, 32, 82, 114);
             }
         }
     }

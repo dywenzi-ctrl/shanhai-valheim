@@ -11,7 +11,7 @@ namespace ShanHai.UnityRuntime
     /// <summary>
     /// 野外生态动态刷怪器（对应 Valheim SpawnSystem + 20m 基础设施抑怪保护圈）。
     /// - 自动把归巢驿与玩家自建工作台注册为 20m 安全抑怪圈，家园内部绝不凭空刷怪；
-    /// - 在圈外 24~52m 环形地带按昼夜节律动态刷新桃源野鹿（温顺）与幽林山精（敌对可弹反）。
+    /// - 在圈外 24~52m 环形地带按昼夜节律动态刷新青丘野鹿（温顺）与幽林山精（敌对可弹反）。
     /// </summary>
     public sealed class WildSpawner : MonoBehaviour
     {
@@ -22,8 +22,7 @@ namespace ShanHai.UnityRuntime
         private Transform _player;
         private Action<ItemAmount, Vector3> _onDropLoot;
         private Action<string> _onNotify;
-        private Material _deerMat;
-        private Material _spiritMat;
+        internal SurvivalDemo Expedition;
 
         private readonly List<SpawnSuppressionZone> _suppressionBuffer = new List<SpawnSuppressionZone>(16);
         private readonly System.Random _rng = new System.Random();
@@ -32,7 +31,7 @@ namespace ShanHai.UnityRuntime
         private static readonly SpawnRule DeerRule = new SpawnRule
         {
             CreatureId = "taoyuan_deer",
-            DisplayName = "桃源野鹿",
+            DisplayName = "青丘野鹿",
             Biome = BiomeType.TaoYuan,
             SpawnDay = true,
             SpawnNight = false,
@@ -68,16 +67,11 @@ namespace ShanHai.UnityRuntime
             _onDropLoot = onDropLoot;
             _onNotify = onNotify;
 
-            Shader propShader = Shader.Find("ShanHai/ChinaLoFiProp") ?? Shader.Find("Standard");
-            _deerMat = new Material(propShader);
-            if (_deerMat.HasProperty("_BaseColor")) _deerMat.SetColor("_BaseColor", new Color(0.76f, 0.56f, 0.34f));
-            _spiritMat = new Material(propShader);
-            if (_spiritMat.HasProperty("_BaseColor")) _spiritMat.SetColor("_BaseColor", new Color(0.28f, 0.42f, 0.32f));
         }
 
         private void Update()
         {
-            if (_generator == null || _save == null || _player == null) return;
+            if (Expedition.PauseWildlife || _generator == null || _save == null || _player == null) return;
 
             _tickTimer -= Time.deltaTime;
             if (_tickTimer > 0f) return;
@@ -114,6 +108,9 @@ namespace ShanHai.UnityRuntime
             _suppressionBuffer.Add(new SpawnSuppressionZone(0f, 0f, 22f));
             _suppressionBuffer.Add(new SpawnSuppressionZone(0f, -18f, 22f));
 
+            var shrine=Expedition.ShrinePosition;
+            _suppressionBuffer.Add(new SpawnSuppressionZone(shrine.x,shrine.z,33f));
+
             // 2. 所有玩家自建建筑（工作台/篝火等）自动提供 20m 抑怪圈
             foreach (var kv in _save.Entities)
             {
@@ -140,20 +137,7 @@ namespace ShanHai.UnityRuntime
             root.transform.SetParent(transform, false);
             root.transform.position = new Vector3(sx, sy + 0.75f, sz);
 
-            // 轻量低模拼装体型（野鹿修长 / 山精敦实带双角）
-            GameObject body = GameObject.CreatePrimitive(isHostile ? PrimitiveType.Capsule : PrimitiveType.Cube);
-            body.transform.SetParent(root.transform, false);
-            body.transform.localScale = isHostile ? new Vector3(0.75f, 0.85f, 0.75f) : new Vector3(0.55f, 0.65f, 1.15f);
-            body.GetComponent<Renderer>().sharedMaterial = isHostile ? _spiritMat : _deerMat;
-            Destroy(body.GetComponent<Collider>());
-
-            GameObject head = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            head.transform.SetParent(root.transform, false);
-            head.transform.localPosition = isHostile ? new Vector3(0f, 0.85f, 0.15f) : new Vector3(0f, 0.55f, 0.65f);
-            head.transform.localScale = isHostile ? new Vector3(0.42f, 0.42f, 0.42f) : new Vector3(0.32f, 0.35f, 0.45f);
-            head.GetComponent<Renderer>().sharedMaterial = isHostile ? _spiritMat : _deerMat;
-            Destroy(head.GetComponent<Collider>());
-
+            var animal=Expedition.Wildlife(isHostile,root.transform);
             var col = root.AddComponent<CapsuleCollider>();
             col.radius = 0.55f;
             col.height = 1.6f;
@@ -178,6 +162,7 @@ namespace ShanHai.UnityRuntime
             };
 
             var ai = root.AddComponent<WildCreatureAI>();
+            ai.Bind(Expedition,animal);
             ai.Initialize(_generator, isHostile ? WildCreatureAI.BehaviorKind.HostileMonster : WildCreatureAI.BehaviorKind.PeacefulWildlife);
         }
 
@@ -197,8 +182,7 @@ namespace ShanHai.UnityRuntime
 
         private void OnDestroy()
         {
-            if (_deerMat != null) Destroy(_deerMat);
-            if (_spiritMat != null) Destroy(_spiritMat);
+            PlayerActor=null;
         }
     }
 }

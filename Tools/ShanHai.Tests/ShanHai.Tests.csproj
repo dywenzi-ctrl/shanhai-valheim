@@ -8,5 +8,6 @@
 
   <ItemGroup>
     <ProjectReference Include="..\ShanHai.Core\ShanHai.Core.csproj" />
+    <None Include="../../My/Assets/Resources/ShanHai/Travellers.bytes" Link="Travellers.bytes" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

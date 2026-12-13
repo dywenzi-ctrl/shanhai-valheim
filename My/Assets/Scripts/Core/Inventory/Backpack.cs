@@ -25,7 +25,15 @@ namespace ShanHai.Core.Inventory
 
         private readonly int[] _counts = new int[Items.Count + 1];
         public int SlotLimit { get; }
-        public int WeightLimit { get; }
+        public int WeightLimit { get; private set; }
+        private int _mountainBonus;
+
+        public void UnlockCarryingBonus()
+        {
+            if (_mountainBonus!=0) return;
+            _mountainBonus=30;
+            WeightLimit+=_mountainBonus;
+        }
         public int Weight { get; private set; }
         public int UsedSlots { get; private set; }
 

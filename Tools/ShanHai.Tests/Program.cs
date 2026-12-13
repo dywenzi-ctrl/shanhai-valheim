@@ -48,6 +48,10 @@ namespace ShanHai.Tests
             Run("18. SpawnPlanner 20m 基础设施抑怪圈与 GlobalKeys 门控", TestSpawnSuppressionAndKeys);
             Run("19. RaidPlanner 偷家袭击进度门控校验", TestRaidGlobalKeysGate);
             Run("20. DungeonGenerator y=5000m 高空地宫拼图无重叠与必刷密室校验", TestSkyDungeonGenerator);
+            Run("21. 七域巡荒、六次造访、重载、双路径和终局",TestPilgrimage);
+            Run("22. 山神预警、完美化解、失衡与死亡",TestDuel);
+            Run("23. 六组种子实地选址与航路校验",TestSurvey);
+            Run("24. Unity 模型二进制、八套衣装与九组关节动作",TestModels);
 
             Console.WriteLine("============================================================");
             Console.WriteLine($"总计：通过 {_passed} 项，失败 {_failed} 项");
@@ -161,6 +165,171 @@ namespace ShanHai.Tests
             lodge.Tick(590);
             Assert(lodge.RestSeconds == 0, "剩余静养时间为负数");
         }
+
+        private static void TestPilgrimage()
+        {
+            for(int ending=1;ending<=2;ending++)
+            {
+                var world=new WorldSaveState(new WorldMeta());
+                var record=world.CreateEntity("m2.pack",0,0,0);
+                var route=new Pilgrimage(record);
+                var bag=new Backpack();
+                void Reload()
+                {
+                    route.Write(record);
+                    world=WorldSaveState.LoadFromCompressedBytes(world.SaveToCompressedBytes());
+                    record=world.Entities[record.EntityId];
+                    route=new Pilgrimage(record);
+                }
+                Assert(!route.Created && route.Outfit==1 && !route.Dress(false,3) && route.Dress(true,0),"旧档或衣装解锁错误");
+                for (int i=0;i<7;i++)
+                {
+                    Assert(route.Index==i && route.Seals==i && route.Female && !route.Summon(),"进度越级");
+                    Assert(route.ReadGlyph() && !route.ReadGlyph(),"重复读符");
+                    if(i<6)
+                    {
+                        for(int j=0;j<route.Land.Required;j++)
+                        {
+                            Assert(!route.Summon() && route.Collect(j) && !route.Collect(j),"重复祭品或提前献祭");
+                            Reload();
+                        }
+                    }
+                    if(i<6) Assert(route.Herbs>0 && route.UseHerb(),"缺失可用的灵草");
+                    Assert(route.Craft() && !route.Craft() && route.Gear==i+1,"装备重复锻造");
+                    Assert(route.Summon() && !route.Summon(),"召唤重复");
+                    Reload();
+                    bool harmony=(ending+i)%2==0;
+                    Assert(!route.Resolve(true,2,false) && !route.Resolve(false,0,false),"跳过对决");
+                    Assert(route.Resolve(harmony,3,!harmony) && route.Forgiven(i)==harmony,"结算失败");
+                    if (i==6) break;
+                    Assert(!route.Inlay(i+1) && route.Inlay(i) && !route.Inlay(i),"信物重复");
+                    Reload();
+                    if(!route.CanSail)
+                    {
+                        Assert(!route.BuildBoat(bag,true) && !route.SetSail(),"材料不足造舟");
+                        foreach (ItemAmount cost in Pilgrimage.BoatCost(route.NeededShip)) bag.AddUpTo(cost);
+                        Assert(!route.BuildBoat(bag,false) && route.BuildBoat(bag,true),"造舟条件");
+                    }
+                    Assert(!route.PassBuoy(0) && route.SetSail() && !route.SetSail(),"重复出海");
+                    Assert(!route.PassBuoy(1) && route.PassBuoy(0),"跳过航标");
+                    route.TurnBack();
+                    Assert(route.Buoys==0 && !route.AtSea && route.SetSail(),"折返重航");
+                    for (int j=0;j<3;j++)
+                    {
+                        Reload();
+                        Assert(route.AtSea && route.Buoys==j && route.PassBuoy(j) && !route.PassBuoy(j),"海路重载");
+                    }
+                    Assert(!route.AtSea && route.Buoys==0 && route.Index==i+1,"抵岸后航程未清空");
+                    Reload();
+                }
+                Assert(route.Decide(ending) && !route.Decide(3-ending),"结局重复");
+                Reload();
+                Assert(route.Ending==ending && route.Step==JourneyStep.Finished && route.Dress(false,3),"终章存档");
+                bag.UnlockCarryingBonus(); bag.UnlockCarryingBonus();
+                Assert(bag.WeightLimit==130,"重复加成");
+            }
+        }
+
+        private static void TestDuel()
+        {
+            for(int i=0;i<7;i++)
+            {
+                var duel=new MountainDuel(i);
+                float hp=25, stamina=75;
+                for(int j=0;j<3;j++)
+                {
+                    Assert(duel.Tick(duel.Remaining),"蓄势结束应命中");
+                    float d=duel.InsideSafe ? 5 : 1;
+                    Assert(duel.Resolve(d,true,.25f,false,false,ref hp,ref stamina)==Impact.Parried,"完美化解失败");
+                    Assert(duel.Resolve(d,true,.25f,false,false,ref hp,ref stamina)==Impact.Miss,"重复命中");
+                }
+                Assert(hp==25 && stamina==75 && duel.Parries==3 && duel.Strike(1)==24,"反震加成");
+                duel.Tick(4);
+                Assert(duel.Resolve(duel.InsideSafe?1:6,false,0,false,false,ref hp,ref stamina)==Impact.Miss,"安全区判错");
+                duel.Tick(4);
+                hp=1;
+                Assert(duel.Resolve(duel.InsideSafe?6:1,false,0,false,false,ref hp,ref stamina)==Impact.Fallen,"力竭判定");
+                while(duel.Life>0) duel.Strike(3);
+                Assert(!duel.Tick(5),"已败山神反击");
+            }
+        }
+
+        private static void TestSurvey()
+        {
+            foreach(string seed in new[]{"ShanHai","荒墟","昆仑","test","东海","行者"})
+            {
+                var world=new WorldGenerator(seed);
+                for(int i=0;i<7;i++)
+                {
+                    var site=SurveyRoute.Find(world,i);
+                    float y=world.GetHeightAndBiome(site.X,site.Z,out var biome);
+                    if(seed=="ShanHai")Console.WriteLine($"       {i+1} {biome}  ({site.X:F1},{site.Z:F1}) {y:F1}m");
+                    Assert(biome==Pilgrimage.Lands[i].Biome && (i==6 ? y<-1 : y>1),$"{seed} {i} 祭坛地貌不符");
+                }
+            }
+        }
+
+
+        private static void TestModels()
+        {
+            using var reader=new System.IO.BinaryReader(System.IO.File.OpenRead(
+                System.IO.Path.Combine(AppContext.BaseDirectory,"Travellers.bytes")));
+            Assert(reader.ReadInt32()==0x485831,"模型版本");
+            int count=reader.ReadInt32();
+            var models=new Dictionary<string,HashSet<string>>();
+            void FloatArray(int n)
+            {
+                for(int i=0;i<n;i++) Assert(float.IsFinite(reader.ReadSingle()),"非有限数值");
+            }
+            for(int i=0;i<count;i++)
+            {
+                string name=reader.ReadString();
+                var joints=new HashSet<string>();
+                models.Add(name,joints);
+                int parts=reader.ReadInt32();
+                for(int j=0;j<parts;j++)
+                {
+                    string joint=reader.ReadString();
+                    string parent=reader.ReadString();
+                    Assert(j==0?parent=="":joints.Contains(parent),"父关节未就绪");
+                    Assert(joints.Add(joint),"重名关节");
+                    FloatArray(3);
+                    int faces=reader.ReadInt32();
+                    Assert(faces>=0 && faces*3<65535,"网格超出 16 位索引");
+                    for(int f=0;f<faces;f++)
+                    {
+                        reader.ReadByte(); reader.ReadByte(); reader.ReadByte();
+                        FloatArray(9);
+                    }
+                }
+            }
+            for(int i=0;i<11;i++)
+            {
+                var joints=models["Beast"+i];
+                Assert(joints.Contains("head"),"神兽无头");
+                if(joints.Contains("armL"))
+                    Assert(joints.IsSupersetOf(new[]{"armR","hipL","hipR"}),"巡游动作缺失关节");
+            }
+            Assert(models.ContainsKey("Seal") && models.ContainsKey("Shrine"),"缺少祭场模型");
+            for(int i=0;i<7;i++) Assert(models.ContainsKey("Offering"+i),"祭品缺失");
+            for(int i=1;i<=3;i++) Assert(models.ContainsKey("Ship"+i),"舟具缺失");
+            int clips=reader.ReadInt32();
+            var names=new HashSet<string>();
+            for(int i=0;i<clips;i++)
+            {
+                Assert(names.Add(reader.ReadString()) && reader.ReadSingle()>0,"动作重名或无时长");
+                int bones=reader.ReadInt32(), frames=reader.ReadInt32();
+                Assert(frames>1 && bones>0,"关键帧缺失");
+                var keys=new HashSet<string>();
+                for(int j=0;j<bones;j++) keys.Add(reader.ReadString());
+                foreach(string body in new[]{"M","F"})
+                    for(int k=0;k<4;k++) Assert(models[body+k].IsSupersetOf(keys),"换装后缺少动作关节");
+                FloatArray(frames*(1+bones*3));
+            }
+            Assert(names.SetEquals(new[]{"Idle","Walk","Run","Guard","Gather","Strike","Salute","Jump","Hit"}),"动作库不全");
+            Assert(reader.BaseStream.Position==reader.BaseStream.Length,"资源尾部错位");
+        }
+
 
         private static void TestLodgeMeals()
         {
