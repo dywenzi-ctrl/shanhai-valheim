@@ -2,6 +2,7 @@ using System.IO;
 using ShanHai.Core.Persistence;
 using ShanHai.Core.World;
 using UnityEngine;
+using UnityEngine.Scripting;
 
 namespace ShanHai.UnityRuntime
 {
@@ -25,6 +26,8 @@ namespace ShanHai.UnityRuntime
         private Transform _player;
         private CharacterController _controller;
         private Camera _mainCam;
+        private ShanHaiAtmosphere _atmosphere;
+        private Light _sun;
         private SurvivalDemo _survival;
 
         private float _yaw;
@@ -34,6 +37,10 @@ namespace ShanHai.UnityRuntime
 
         private void Start()
         {
+            // 时间片是增量回收的预算，实际耗时仍由平台和帧余量决定。
+            if (GarbageCollector.isIncremental)
+                GarbageCollector.incrementalTimeSliceNanoseconds = 3_000_000UL;
+
             // 1. 初始化纯数学 20km 世界生成器与增量存档状态
             _generator = new WorldGenerator(WorldSeed);
             string savePath = GetSaveFilePath();
@@ -69,6 +76,8 @@ namespace ShanHai.UnityRuntime
             _survival.transform.SetParent(transform, false);
             _survival.Initialize(_saveState, _player, _mainCam, _generator, SaveGame);
             _yaw = _player.eulerAngles.y - 7f;
+            _atmosphere = _mainCam.gameObject.AddComponent<ShanHaiAtmosphere>();
+            _atmosphere.Initialize(_sun);
 
             // 7. 启动 64m 区块多线程流式加载器（首帧同步生成脚下区块防掉穿）
             var zmGo = new GameObject("ZoneManager");
@@ -154,6 +163,9 @@ namespace ShanHai.UnityRuntime
             BiomeType biome = _generator.GetBiome(_player.position.x, _player.position.z);
             _survival.Move(travelled.magnitude, running, BiomeCatalog.GetInfo(biome).DisplayName);
             _saveState.Meta.ElapsedWorldSeconds += Time.deltaTime;
+            if (Input.GetKeyDown(KeyCode.F2)) _survival.Notify(_atmosphere.ToggleEffects());
+            if (Input.GetKeyDown(KeyCode.F3)) _survival.Notify(_atmosphere.CycleWeather());
+            _atmosphere.Advance(biome, _saveState.Meta.ElapsedWorldSeconds, _player.position);
 
             // 屋檐、门楣和墙面遮挡时收近相机，离开后平滑拉远。
             Vector3 focus = _player.position + Vector3.up * .93f;
@@ -248,13 +260,15 @@ namespace ShanHai.UnityRuntime
                 sun = new GameObject("SunLight").AddComponent<Light>();
                 sun.type = LightType.Directional;
             }
+            _sun = sun;
+            RenderSettings.sun = sun;
             sun.color = new Color(1f,.874f,.71f);
             sun.intensity = 1.55f;
             sun.shadowStrength = .81f;
             sun.shadowBias = .035f;
             sun.shadowNormalBias = .27f;
             sun.shadows = LightShadows.Soft;
-            sun.transform.rotation = Quaternion.Euler(33f, -49f, 0f);
+            sun.transform.rotation = Quaternion.LookRotation(new Vector3(-.48f,-.285f,-.82f));
         }
 
         private void CreateOcean()

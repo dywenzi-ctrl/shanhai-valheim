@@ -25,6 +25,7 @@ Shader "ShanHai/ChinaLoFiTerrain"
             Tags { "LightMode"="ForwardBase" }
 
             CGPROGRAM
+            #pragma target 3.0
             #pragma vertex vert
             #pragma fragment frag
             #pragma multi_compile_fwdbase
@@ -60,7 +61,7 @@ Shader "ShanHai/ChinaLoFiTerrain"
             float _SnowHeight;
             float _TexelScale;
             float _NormalNoiseStrength;
-            half _Smoothness;
+            half _Smoothness, _RainWetness;
 
             // 确定性点采样像素格哈希（零贴图复刻 Lo-Fi 复古像素颗粒感）
             float Hash31(float3 p)
@@ -131,6 +132,10 @@ Shader "ShanHai/ChinaLoFiTerrain"
 
                 float3 H = normalize(L + V);
                 half spec = pow(saturate(dot(N, H)), lerp(8.0h, 48.0h, _Smoothness)) * _Smoothness * 0.35h;
+
+                half wet = _RainWetness * saturate(N.y) * (1-snowT);
+                albedo *= 1-.28*wet;
+                spec += wet * pow(saturate(dot(N,H)),58) * .46;
 
                 half3 ambient = ShadeSH9(half4(N, 1.0h)) * albedo;
                 half3 lit = ambient + (albedo * NdotL + spec) * _LightColor0.rgb * shadow;

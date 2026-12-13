@@ -25,6 +25,7 @@ namespace ShanHai.UnityRuntime
         private readonly WorldSaveState _save;
         private readonly Transform _root;
         private readonly LodgeView _lodge;
+        private readonly BuildingBatches _batches;
         private readonly Material _previewMaterial;
         private readonly System.Action<ItemAmount, Vector3> _drop;
         private BuildDefinition _ghostDefinition;
@@ -47,6 +48,7 @@ namespace ShanHai.UnityRuntime
             Definitions = BuildCatalog.Load().pieces;
             _save = save;
             _root = root;
+            _batches = new BuildingBatches(root);
             _lodge = lodge;
             _drop = drop;
             Shader propShader = Shader.Find("ShanHai/ChinaLoFiProp");
@@ -98,8 +100,11 @@ namespace ShanHai.UnityRuntime
             if (_ghost != null) _ghost.SetActive(false);
         }
 
+        public void FlushBatch() => _batches.FlushOne();
+
         public void Dispose()
         {
+            _batches.Dispose();
             Object.Destroy(_previewMaterial);
         }
 
@@ -295,6 +300,7 @@ namespace ShanHai.UnityRuntime
             if (Inspected != null)
                 foreach (Renderer renderer in Inspected.GetComponentsInChildren<Renderer>())
                     renderer.SetPropertyBlock(null);
+            _batches.Inspect(piece);
             Inspected = piece;
             TintInspected();
         }
@@ -310,6 +316,7 @@ namespace ShanHai.UnityRuntime
         private void Dismantle(PlacedBuilding piece)
         {
             if (Inspected == piece) Inspect(null);
+            _batches.Remove(piece);
             int index = _placed.IndexOf(piece);
             _placed.RemoveAt(index);
             for (int i = _edges.Count - 1; i >= 0; i--)
@@ -373,6 +380,7 @@ namespace ShanHai.UnityRuntime
             piece.Initialize(definition, record, node);
             AppendEdges(_edges, piece.Snaps, _placed.Count);
             _placed.Add(piece);
+            _batches.Add(piece);
         }
 
         private GameObject CreateGeometry(BuildDefinition definition, bool ghost)

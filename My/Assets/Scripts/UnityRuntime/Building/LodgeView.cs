@@ -110,7 +110,8 @@ namespace ShanHai.UnityRuntime
             _light.range = 6.4f;
             _light.intensity = 2.25f;
             var glow = new MaterialPropertyBlock();
-            glow.SetFloat("_Glow", .82f);
+            glow.SetFloat("_Glow", 1.65f);
+            glow.SetFloat("_Trim", 2);
             _models["Lanterns"].GetComponent<Renderer>().SetPropertyBlock(glow);
             Colliders();
             Apply(lodge.Stage);
@@ -185,10 +186,12 @@ namespace ShanHai.UnityRuntime
             foreach (MeshRenderer renderer in source.GetComponentsInChildren<MeshRenderer>(true))
             {
                 renderer.sharedMaterial = _paint;
-                if (renderer.name == "Grove" || renderer.name == "Bamboo" || renderer.name == "Pine" || renderer.name == "JianMu")
+                if (renderer.name == "Grove" || renderer.name == "Bamboo" || renderer.name == "Pine" || renderer.name == "JianMu" || renderer.name == "Traveller")
                 {
                     var wind = new MaterialPropertyBlock();
-                    wind.SetFloat("_Wind", 1);
+                    if (renderer.name == "Traveller") wind.SetFloat("_Trim",1);
+                    else wind.SetFloat("_Wind", 1);
+                    if (renderer.name == "JianMu") wind.SetFloat("_Sacred",1);
                     renderer.SetPropertyBlock(wind);
                 }
                 _models.Add(renderer.name, renderer.transform);

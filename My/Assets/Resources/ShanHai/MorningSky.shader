@@ -12,6 +12,8 @@ Shader "ShanHai/MorningSky"
             #pragma target 3.0
             #include "UnityCG.cginc"
 
+            float3 _MorningSun;
+            half _RainIntensity;
             struct Sky { float4 position : SV_POSITION; float3 direction : TEXCOORD0; };
             Sky vert(float4 vertex : POSITION)
             {
@@ -46,7 +48,7 @@ Shader "ShanHai/MorningSky"
                 float2 p = d.xz / max(.08,d.y+.13);
                 float clouds = ridge(p*float2(1.55,3.1)+_Time.y*float2(.009,0));
                 sky = lerp(sky, float3(1,.96,.838), smoothstep(.49,.8,clouds)*smoothstep(0,.2,d.y)*.84);
-                float r = length(d-normalize(float3(.48,.285,.82)));
+                float r = length(d-normalize(_MorningSun));
                 sky += float3(.64,.34,.125) * exp(-6*r);
                 sky = lerp(sky,float3(1,.97,.77),1-smoothstep(.042,.045,r));
                 // 沿水平视线连续取样，山根逐层隐入与地形同色的雾。
@@ -55,7 +57,9 @@ Shader "ShanHai/MorningSky"
                 float nearPeak = .031+.292*ridge(azimuth*6.7-3.6);
                 sky = lerp(sky,float3(.36,.559,.585),1-smoothstep(peak-.003,peak,d.y));
                 sky = lerp(sky,float3(.178,.403,.426),1-smoothstep(nearPeak-.003,nearPeak,d.y));
-                return fixed4(lerp(mist,sky,smoothstep(.008,.284,d.y)),1);
+                float3 horizon = lerp(mist,sky,smoothstep(.008,.284,d.y));
+                float3 rainSky = lerp(float3(.244,.38,.42),float3(.33,.43,.52),clouds);
+                return fixed4(lerp(horizon,rainSky,_RainIntensity*.87),1);
             }
             ENDCG
         }

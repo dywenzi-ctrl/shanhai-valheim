@@ -21,6 +21,7 @@ Shader "ShanHai/ChinaLoFiProp"
             Tags { "LightMode"="ForwardBase" }
 
             CGPROGRAM
+            #pragma target 3.0
             #pragma vertex vert
             #pragma fragment frag
             #pragma multi_compile_instancing
@@ -54,6 +55,7 @@ Shader "ShanHai/ChinaLoFiProp"
             float _NormalNoiseStrength;
             float _WindStrength;
             float _WindSpeed;
+            half _RainWetness;
 
             float Hash31(float3 p)
             {
@@ -73,7 +75,7 @@ Shader "ShanHai/ChinaLoFiProp"
                 {
                     float3 worldPivot = mul(unity_ObjectToWorld, float4(0, 0, 0, 1)).xyz;
                     float phase = _Time.y * _WindSpeed + worldPivot.x * 0.25 + worldPivot.z * 0.25;
-                    float sway = sin(phase) * _WindStrength * saturate(localPos.y * 0.35 + 0.5);
+                    float sway = (sin(phase) + .21*sin(phase*2.35 + localPos.y)) * _WindStrength * saturate(localPos.y * 0.35 + 0.5);
                     localPos.x += sway;
                     localPos.z += sway * 0.5;
                 }
@@ -107,7 +109,11 @@ Shader "ShanHai/ChinaLoFiProp"
                 half NdotL = saturate(dot(N, L));
                 fixed shadow = SHADOW_ATTENUATION(i);
 
-                half3 lit = ShadeSH9(half4(N, 1.0h)) * albedo + albedo * _LightColor0.rgb * (NdotL * shadow);
+                half wet = _RainWetness*saturate(.24+.76*N.y);
+                albedo *= 1-.24*wet;
+                float3 V = normalize(_WorldSpaceCameraPos.xyz-i.worldPos);
+                half spec = .36*wet*pow(saturate(dot(N,normalize(V+L))),48);
+                half3 lit = ShadeSH9(half4(N, 1.0h)) * albedo + (albedo*NdotL+spec)*_LightColor0.rgb*shadow;
                 fixed4 col = fixed4(lit, 1.0);
                 UNITY_APPLY_FOG(i.fogCoord, col);
                 return col;

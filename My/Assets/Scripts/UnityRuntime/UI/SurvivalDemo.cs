@@ -23,6 +23,7 @@ namespace ShanHai.UnityRuntime
         private string _notice;
         private float _noticeUntil;
         private JingweiLodge _lodge;
+        private LodgeMeals _meals;
         private LodgeView _view;
         private System.Action _saveGame;
         private Font _font;
@@ -83,6 +84,7 @@ namespace ShanHai.UnityRuntime
             }
 
             _lodge = new JingweiLodge(_playerData);
+            _meals = new LodgeMeals(_playerData);
             _view = new GameObject("归巢驿").AddComponent<LodgeView>();
             _view.transform.SetParent(transform, false);
             _view.Initialize(save, _playerData, generator, player, this, _lodge);
@@ -104,14 +106,27 @@ namespace ShanHai.UnityRuntime
 
         public void Move(float speed, bool running, string biome)
         {
+            _build.FlushBatch();
             _biome = biome;
             float dt = Time.deltaTime;
             _lodge.Tick(dt);
+            _meals.Tick(dt);
             float change = running && speed > .1f ? -12f : Rested ? 20f : 10f;
             Stamina = Mathf.Clamp(Stamina + dt * change, 0f, FoodStatusManager.BaseMaxStamina);
             if (Stamina <= 0) Exhausted = true;
             if (Stamina > 15) Exhausted = false;
             _view.Animate(speed, _lodge.Complete);
+        }
+
+        private void Dine(int index)
+        {
+            if (!_meals.TryServe(index,CanStore))
+            {
+                Notify(CanStore ? "余味尚浓，剩余时间不足一半时可补吃" : "修好归巢驿，入亭后可用膳");
+                return;
+            }
+            Notify($"用过{LodgeMeals.Menu[index].Name}，气血与体力上限提高");
+            _saveGame();
         }
 
         private void Repair()
@@ -265,6 +280,7 @@ namespace ShanHai.UnityRuntime
         public void WritePack()
         {
             _lodge?.WriteTime();
+            _meals?.Write(_playerData);
             foreach (ItemId item in Backpack.Items)
             {
                 _playerData.SetInt($"count.{(int)item}", _bag.Count(item));

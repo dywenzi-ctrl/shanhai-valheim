@@ -100,6 +100,15 @@ namespace ShanHai.Core.Gameplay
             return true;
         }
 
+        // 加载存档时不触发补吃刷新，也不让一份膳食占用多个槽位。
+        internal void Restore(FoodRecipe recipe, float remaining)
+        {
+            if (!(remaining > 0 && remaining <= recipe.DurationSeconds) || _slots.Count >= MaxFoodSlots) return;
+            foreach (var slot in _slots)
+                if (slot.Recipe.Id == recipe.Id) return;
+            _slots.Add(new ActiveFoodSlot { Recipe = recipe, RemainingSeconds = remaining });
+        }
+
         public void Tick(float deltaSeconds)
         {
             for (int i = _slots.Count - 1; i >= 0; i--)

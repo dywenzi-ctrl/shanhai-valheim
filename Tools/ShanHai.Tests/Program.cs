@@ -42,6 +42,7 @@ namespace ShanHai.Tests
             Run("12. 工作台解锁、等级与制作原子性", TestWorkshop);
             Run("13. 归巢驿修缮、执灯与旧档兼容", TestLodge);
             Run("14. 家仓部分取出、静养和存档恢复", TestStorage);
+            Run("15. 驿膳三槽、补吃边界、完整存读档与过期", TestLodgeMeals);
 
             Console.WriteLine("============================================================");
             Console.WriteLine($"总计：通过 {_passed} 项，失败 {_failed} 项");
@@ -154,6 +155,30 @@ namespace ShanHai.Tests
             Assert(lodge.Stored(ItemId.Stone) == 18 && small.Weight == 6, "部分取出后数量不守恒");
             lodge.Tick(590);
             Assert(lodge.RestSeconds == 0, "剩余静养时间为负数");
+        }
+
+        private static void TestLodgeMeals()
+        {
+            var world = new WorldSaveState(new WorldMeta());
+            var record = world.CreateEntity("m2.pack",0,0,0);
+            var meals = new LodgeMeals(record);
+            Assert(meals.MaxHealth == 25 && meals.MaxStamina == 75, "旧档初始膳食应为空");
+            Assert(!meals.TryServe(0,false) && !meals.TryServe(-1,true) && !meals.TryServe(3,true), "错误地点或菜号");
+            for (int i=0; i<3; i++) Assert(meals.TryServe(i,true), "无法装满膳食槽");
+            Assert(meals.MaxHealth == 83 && meals.MaxStamina == 133,"三槽加成出错");
+            meals.Tick(300);
+            Assert(!meals.TryServe(1,true), "正好半程时不能补吃");
+            meals.Tick(1);
+            Assert(meals.TryServe(1,true) && meals.Remaining(1)==600,"过半可补茶");
+            meals.Write(record);
+            var restored = WorldSaveState.LoadFromCompressedBytes(world.SaveToCompressedBytes()).Entities[record.EntityId];
+            var loaded = new LodgeMeals(restored);
+            Assert(loaded.MaxHealth==meals.MaxHealth && loaded.MaxStamina==meals.MaxStamina &&
+                loaded.Remaining(0)==599 && loaded.Remaining(2)==419,"读档后膳食刷新或丢失");
+            loaded.Tick(600);
+            loaded.Write(restored);
+            loaded = new LodgeMeals(restored);
+            Assert(loaded.MaxStamina==75 && loaded.MaxHealth==25, "过期膳食不应复活");
         }
 
         private static void TestWorldDeterminism()

@@ -57,6 +57,16 @@ namespace ShanHai.UnityRuntime
                 return true;
             }
             if (_menu == ScreenMode.Guide) return true;
+            if (_menu == ScreenMode.World || _menu == ScreenMode.Bag)
+            {
+                int meal = Input.GetKeyDown(KeyCode.Alpha1) ? 0 : Input.GetKeyDown(KeyCode.Alpha2) ? 1 :
+                    Input.GetKeyDown(KeyCode.Alpha3) ? 2 : -1;
+                if (meal >= 0)
+                {
+                    Dine(meal);
+                    return true;
+                }
+            }
             if (Input.GetKeyDown(KeyCode.B))
             {
                 _hammer = !_hammer;
@@ -345,7 +355,7 @@ namespace ShanHai.UnityRuntime
                 Text(new Rect(74,32,310,42),home ? "归 巢 驿" : $"精卫归巢  ·  {stage}",26,Gold,TextAnchor.MiddleLeft,true);
                 if (home)
                 {
-                    Text(new Rect(31,77,325,33),CanStore ? "H 静养   ·   Tab 存取家仓" : "入亭静养，或在家仓存取物资",16,Paper);
+                    Text(new Rect(31,77,325,33),CanStore ? "H 静养   ·   Tab 家仓与驿膳" : "入亭静养，或在家仓存取物资",16,Paper);
                 }
                 else
                 {
@@ -369,12 +379,29 @@ namespace ShanHai.UnityRuntime
                 }
             }
 
+            if ((_lodge.Complete && _view.Available) || _meals.MaxStamina > FoodStatusManager.BaseMaxStamina)
+            {
+                Paint(new Rect(0,h-184,370,78),Color.white,_wash);
+                for (int i=0; i<LodgeMeals.Menu.Count; i++)
+                {
+                    FoodRecipe recipe = LodgeMeals.Menu[i];
+                    float remaining = _meals.Remaining(i);
+                    float x = 26+i*92;
+                    Color accent = i==0 ? new Color32(255,155,123,255) : i==1 ? Gold : Jade;
+                    Text(new Rect(x,h-178,90,25),$"{i+1} {recipe.Name}",14,remaining>0 ? accent : Muted);
+                    Paint(new Rect(x,h-151,79,3),Cell);
+                    Paint(new Rect(x,h-151,79*remaining/recipe.DurationSeconds,3),accent);
+                    string hint = remaining>0 ? $"{Mathf.CeilToInt(remaining/60)} 分钟" : CanStore ? "可用膳" : "空";
+                    Text(new Rect(x,h-146,86,26),hint,13,Muted);
+                }
+            }
             Paint(new Rect(0,h-110,366,92),Color.white,_wash);
             Text(new Rect(30,h-103,200,39),_biome,24,Paper,TextAnchor.MiddleLeft,true);
             Text(new Rect(182,h-100,123,33),$"负重  {_bag.Weight} / {_bag.WeightLimit}",14,Muted);
             Paint(new Rect(31,h-60,222,5),Cell);
-            Paint(new Rect(31,h-60,222*Stamina/FoodStatusManager.BaseMaxStamina,5),Exhausted ? Gold : Jade);
-            Text(new Rect(31,h-53,299,26),Rested ? $"静养  {Mathf.CeilToInt(_lodge.RestSeconds/60f)} 分钟    体力恢复加快" : "体力",14,Jade);
+            Paint(new Rect(31,h-60,222*Stamina/_meals.MaxStamina,5),Exhausted ? Gold : Jade);
+            string rest = Rested ? $"   静养 {Mathf.CeilToInt(_lodge.RestSeconds/60f)} 分" : "";
+            Text(new Rect(31,h-53,320,26),$"体力 {Stamina:F0}/{_meals.MaxStamina:F0}   气血上限 {_meals.MaxHealth:F0}{rest}",14,Jade);
             if (_hammer)
             {
                 BuildDefinition def = _build.Definitions[_build.Selected];
@@ -476,7 +503,20 @@ namespace ShanHai.UnityRuntime
             }
             if (_benchLevel == 1 && Button(new Rect(523,318,425,38),"升级工作台     木板 ×4    青石 ×3",_action==ActionsCount-1))
                 RunAction(ActionsCount-1);
-            if (_view.Available)
+            if (CanStore)
+            {
+                Text(new Rect(524,366,423,32),"归巢驿膳   ·   余时不足一半可补吃",17,Gold);
+                for (int i=0; i<LodgeMeals.Menu.Count; i++)
+                {
+                    FoodRecipe food = LodgeMeals.Menu[i];
+                    float y = 403+45*i;
+                    float remaining = _meals.Remaining(i);
+                    bool ready = remaining < food.DurationSeconds*.5f;
+                    Text(new Rect(524,y,308,36),$"{i+1}  {food.Name}   气血 +{food.MaxHealthBonus}   体力 +{food.MaxStaminaBonus}",15,Paper);
+                    if (Button(new Rect(844,y,88,35),ready ? "用膳" : $"{Mathf.CeilToInt(remaining/60)} 分钟",false,ready)) Dine(i);
+                }
+            }
+            else if (_view.Available)
             {
                 Text(new Rect(524,368,408,37),"山海拾遗   ·   精卫",21,Gold,TextAnchor.MiddleLeft,true);
                 Text(new Rect(524,409,412,110),"炎帝之女游于东海，溺而化鸟。她在发鸠山与东海之间往返，衔去一枝一石，誓要填平大海。\n\n"+
@@ -559,7 +599,7 @@ namespace ShanHai.UnityRuntime
                 Paint(new Rect(x,y,426,66),Cell);
                 Text(new Rect(x+21,y,392,66),controls[i],17,Paper);
             }
-            Footer("F1  收起指南    Esc  返回");
+            Footer("1 / 2 / 3  驿内用膳    F2  光影对比    F3  切换天气    F1  收起指南    Esc  返回");
         }
     }
 }
