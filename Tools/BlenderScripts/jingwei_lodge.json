@@ -126,6 +126,70 @@
       "state": "引灯后飞回驿亭",
       "anchor": "躯干中心或翼根",
       "collision": "无"
+    },
+    {
+      "id": "JianMu",
+      "role": "建木神树",
+      "state": "常驻",
+      "anchor": "地面中心",
+      "collision": "无"
+    },
+    {
+      "id": "Stele",
+      "role": "祭坛碑",
+      "state": "常驻",
+      "anchor": "地面中心",
+      "collision": "石碑盒体"
     }
-  ]
+  ],
+  "catalog": {
+    "path": "My/Assets/Resources/ShanHai/Catalog.png",
+    "generator": "Tools/BlenderScripts/render_catalog.py",
+    "grid": [
+      8,
+      5
+    ],
+    "models": [
+      "StockBamboo",
+      "StockTimber",
+      "StockStone",
+      "StockCopperOre",
+      "StockPlank",
+      "StockIronFitting",
+      "StockIronOre",
+      "Piece_bamboo_post_2",
+      "Piece_bamboo_post_4",
+      "Piece_wood_deck",
+      "Piece_wood_wall",
+      "Piece_lattice_window",
+      "Piece_tile_roof",
+      "Piece_eave_corner",
+      "Piece_brick_base",
+      "Piece_stone_stairs",
+      "Piece_bamboo_beam_2",
+      "Piece_bamboo_beam_4",
+      "Piece_wood_half_deck",
+      "Piece_wood_half_wall",
+      "Piece_wood_door_frame",
+      "Piece_wood_rail",
+      "Piece_wood_steps",
+      "Piece_thatch_roof",
+      "Piece_thatch_shallow",
+      "Piece_red_pillar_2",
+      "Piece_red_pillar_4",
+      "Piece_nanmu_beam_2",
+      "Piece_nanmu_beam_4",
+      "Piece_tile_shallow",
+      "Piece_tile_ridge",
+      "Piece_eave_straight",
+      "Piece_stone_plinth",
+      "Piece_stone_wall",
+      "Piece_horse_head_wall",
+      "Piece_moon_gate",
+      "Piece_stone_rail",
+      "Piece_iron_post",
+      "Piece_iron_beam",
+      "Piece_workbench"
+    ]
+  }
 }

@@ -14,12 +14,6 @@ namespace ShanHai.UnityRuntime
         private const float JointTolerance = .045f;
         private const float Reach = 9f;
         private static readonly Vector3 Clearance = Vector3.one * .045f;
-        private static readonly Color[] Palette =
-        {
-            new Color(.52f,.34f,.19f), new Color(.58f,.19f,.13f), new Color(.21f,.32f,.36f),
-            new Color(.44f,.50f,.49f), new Color(.41f,.53f,.25f), new Color(.65f,.53f,.27f),
-            new Color(.23f,.22f,.27f)
-        };
         private static readonly Color[] Stability =
         {
             new Color(.28f,.62f,1f), new Color(.35f,.82f,.40f), new Color(1f,.85f,.29f),
@@ -31,7 +25,6 @@ namespace ShanHai.UnityRuntime
         private readonly WorldSaveState _save;
         private readonly Transform _root;
         private readonly LodgeView _lodge;
-        private readonly Material[] _materials;
         private readonly Material _previewMaterial;
         private readonly System.Action<ItemAmount, Vector3> _drop;
         private BuildDefinition _ghostDefinition;
@@ -57,12 +50,6 @@ namespace ShanHai.UnityRuntime
             _lodge = lodge;
             _drop = drop;
             Shader propShader = Shader.Find("ShanHai/ChinaLoFiProp");
-            _materials = Palette.Select(color =>
-            {
-                var material = new Material(propShader);
-                material.SetColor("_BaseColor", color);
-                return material;
-            }).ToArray();
             _previewMaterial = new Material(propShader);
             foreach (EntityData record in save.Entities.Values)
             {
@@ -113,7 +100,6 @@ namespace ShanHai.UnityRuntime
 
         public void Dispose()
         {
-            foreach (Material material in _materials) Object.Destroy(material);
             Object.Destroy(_previewMaterial);
         }
 
@@ -316,7 +302,7 @@ namespace ShanHai.UnityRuntime
         private void TintInspected()
         {
             if (Inspected == null) return;
-            _inspection.SetColor("_BaseColor", Stability[(int)WearNTearSolver.EvaluateColor(Inspected.Node)]);
+            _inspection.SetColor("_Inspection", Stability[(int)WearNTearSolver.EvaluateColor(Inspected.Node)]);
             foreach (Renderer renderer in Inspected.GetComponentsInChildren<Renderer>())
                 renderer.SetPropertyBlock(_inspection);
         }
@@ -391,24 +377,21 @@ namespace ShanHai.UnityRuntime
 
         private GameObject CreateGeometry(BuildDefinition definition, bool ghost)
         {
-            var obj = new GameObject(definition.label);
-            obj.transform.SetParent(_root, false);
+            GameObject obj = _lodge.Model("Piece_" + definition.id, _root);
+            obj.name = definition.label;
+            if (ghost)
+            {
+                obj.GetComponentInChildren<Renderer>().sharedMaterial = _previewMaterial;
+                return obj;
+            }
+            // 装饰网格整体绘制，碰撞沿用构件目录的局部尺寸。
             foreach (BuildPart part in definition.parts)
             {
-                GameObject shape = GameObject.CreatePrimitive(part.cylinder ? PrimitiveType.Cylinder : PrimitiveType.Cube);
-                if (ghost || part.cylinder)
-                {
-                    // 圆柱使用与放置查询一致的保守盒体，预览对象没有碰撞。
-                    Collider collider = shape.GetComponent<Collider>();
-                    collider.enabled = false;
-                    Object.Destroy(collider);
-                    if (!ghost) shape.AddComponent<BoxCollider>().size = new Vector3(1f, 2f, 1f);
-                }
+                var shape = new GameObject("碰撞体");
                 shape.transform.SetParent(obj.transform, false);
                 shape.transform.localPosition = part.center;
                 shape.transform.localRotation = part.Rotation;
-                shape.transform.localScale = part.cylinder ? new Vector3(part.size.x, part.size.y * .5f, part.size.z) : part.size;
-                shape.GetComponent<Renderer>().sharedMaterial = ghost ? _previewMaterial : _materials[part.tone];
+                shape.AddComponent<BoxCollider>().size = part.size;
             }
             return obj;
         }

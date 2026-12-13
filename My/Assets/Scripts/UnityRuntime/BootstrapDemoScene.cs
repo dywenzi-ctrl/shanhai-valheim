@@ -28,7 +28,7 @@ namespace ShanHai.UnityRuntime
         private SurvivalDemo _survival;
 
         private float _yaw;
-        private float _pitch = 11f;
+        private float _pitch = 7.5f;
         private float _verticalVelocity;
         private float _cameraDistance = 6f;
 
@@ -54,10 +54,8 @@ namespace ShanHai.UnityRuntime
             Material bambooMat = CreateMaterialOrFallback("ShanHai/ChinaLoFiProp", new Color(0.24f, 0.48f, 0.22f));
             if (bambooMat.HasProperty("_WindStrength")) bambooMat.SetFloat("_WindStrength", 0.22f);
             Material rockMat = CreateMaterialOrFallback("ShanHai/ChinaLoFiProp", new Color(0.45f, 0.47f, 0.50f));
-            Material altarStoneMat = CreateMaterialOrFallback("ShanHai/ChinaLoFiProp", new Color(0.56f, 0.54f, 0.48f));
 
-            // 4. 创建东海沧溟动态波光海平面、天际发光“建木”与 8 柱建木祭坛石圈
-            CreateOceanAndJianMuAltar(altarStoneMat);
+            CreateOcean();
 
             // 5. 创建测试玩家（出生在世界原点建木祭坛南侧，正对天际建木）
             float spawnY = _generator.GetHeight(0f, -10f) + 1.4f;
@@ -70,7 +68,7 @@ namespace ShanHai.UnityRuntime
             _survival = new GameObject("山海遗梦").AddComponent<SurvivalDemo>();
             _survival.transform.SetParent(transform, false);
             _survival.Initialize(_saveState, _player, _mainCam, _generator, SaveGame);
-            _yaw = _player.eulerAngles.y;
+            _yaw = _player.eulerAngles.y - 7f;
 
             // 7. 启动 64m 区块多线程流式加载器（首帧同步生成脚下区块防掉穿）
             var zmGo = new GameObject("ZoneManager");
@@ -78,6 +76,8 @@ namespace ShanHai.UnityRuntime
             _zoneManager.BambooPropMaterial = bambooMat;
             _zoneManager.RockPropMaterial = rockMat;
             _zoneManager.DecorateTree = _survival.DecorateTree;
+            _zoneManager.DecorateRock = _survival.DecorateRock;
+            _zoneManager.KeepClearOfGrass = _survival.KeepClearOfGrass;
             _zoneManager.Initialize(_generator, _saveState, _player, terrainMat);
 
             _zoneManager.OnHarvest = _survival.Drop;
@@ -156,9 +156,12 @@ namespace ShanHai.UnityRuntime
             _saveState.Meta.ElapsedWorldSeconds += Time.deltaTime;
 
             // 屋檐、门楣和墙面遮挡时收近相机，离开后平滑拉远。
-            Vector3 focus = _player.position + Vector3.up * .46f;
+            Vector3 focus = _player.position + Vector3.up * .93f;
+            // 肩后偏移，人物让出鼠标操作区。贴墙时先缩回偏移量。
+            if (!Physics.SphereCast(focus, .2f, _player.right, out _, .84f, Physics.DefaultRaycastLayers))
+                focus += _player.right * .84f;
             Vector3 direction = Quaternion.Euler(_pitch, _yaw, 0f) * Vector3.back;
-            float distance = 6f;
+            float distance = 6.35f;
             if (Physics.SphereCast(focus, .17f, direction, out RaycastHit obstacle, distance,
                 Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
                 distance = Mathf.Max(.14f, obstacle.distance - .08f);
@@ -197,13 +200,13 @@ namespace ShanHai.UnityRuntime
                 if (tree != null)
                 {
                     tree.ApplyDamage(35f, ray.direction);
-                    _survival.Notify(tree.Health <= 0 ? "竹木已倒，靠近金色木料按 G 拾取" : "再砍一次即可伐倒");
+                    _survival.Notify(tree.Health <= 0 ? "竹木已倒，靠近木料按 G 拾取" : "再砍一次即可伐倒");
                     return;
                 }
                 var rock = hit.collider.GetComponent<MineableRock>();
                 if (rock != null)
                 {
-                    _survival.Notify(rock.Hit() ? "岩块破碎，靠近金色石料按 G 拾取" : "再敲一次即可破岩");
+                    _survival.Notify(rock.Hit() ? "岩块破碎，靠近石料按 G 拾取" : "再敲一次即可破岩");
                     return;
                 }
             }
@@ -227,12 +230,13 @@ namespace ShanHai.UnityRuntime
         {
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.ExponentialSquared;
-            RenderSettings.fogColor = new Color(0.64f, 0.78f, 0.76f); // 青绿山水晨雾色
-            RenderSettings.fogDensity = 0.004f;
+            RenderSettings.fogColor = new Color(.73f,.838f,.824f); // 青绿山水晨雾色
+            RenderSettings.skybox = new Material(Resources.Load<Shader>("ShanHai/MorningSky"));
+            RenderSettings.fogDensity = .0105f;
             RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = new Color(.74f,.84f,.86f);
-            RenderSettings.ambientEquatorColor = new Color(.54f,.60f,.61f);
-            RenderSettings.ambientGroundColor = new Color(.42f,.37f,.29f);
+            RenderSettings.ambientSkyColor = new Color(.71f,.80f,.93f);
+            RenderSettings.ambientEquatorColor = new Color(.46f,.57f,.63f);
+            RenderSettings.ambientGroundColor = new Color(.42f,.34f,.31f);
 
 #if UNITY_2023_1_OR_NEWER
             Light sun = FindAnyObjectByType<Light>();
@@ -244,13 +248,16 @@ namespace ShanHai.UnityRuntime
                 sun = new GameObject("SunLight").AddComponent<Light>();
                 sun.type = LightType.Directional;
             }
-            sun.color = new Color(1.0f, 0.94f, 0.82f);
-            sun.intensity = 1.35f;
+            sun.color = new Color(1f,.874f,.71f);
+            sun.intensity = 1.55f;
+            sun.shadowStrength = .81f;
+            sun.shadowBias = .035f;
+            sun.shadowNormalBias = .27f;
             sun.shadows = LightShadows.Soft;
-            sun.transform.rotation = Quaternion.Euler(34f, -42f, 0f);
+            sun.transform.rotation = Quaternion.Euler(33f, -49f, 0f);
         }
 
-        private void CreateOceanAndJianMuAltar(Material stoneMat)
+        private void CreateOcean()
         {
             // 1. 覆盖 20km 的东海沧溟动态海平面（y = 0）
             var ocean = GameObject.CreatePrimitive(PrimitiveType.Quad);
@@ -261,32 +268,6 @@ namespace ShanHai.UnityRuntime
             ocean.transform.localScale = new Vector3(22000f, 22000f, 1f);
             ocean.GetComponent<Renderer>().sharedMaterial = CreateMaterialOrFallback("ShanHai/ChinaLoFiWater", new Color(0.11f, 0.34f, 0.42f));
 
-            // 2. 原点贯通天际的“建木”光柱视觉锚点（替代世界树 Yggdrasil）
-            float altarY = _generator.GetHeight(0f, 0f);
-            var jianMu = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-            jianMu.name = "JianMu_SkyPillar";
-            Destroy(jianMu.GetComponent<Collider>());
-            jianMu.transform.position = new Vector3(0f, altarY + 450f, 0f);
-            jianMu.transform.localScale = new Vector3(.56f, 450f, .56f);
-            jianMu.GetComponent<Renderer>().sharedMaterial = CreateMaterialOrFallback("Unlit/Color", new Color(0.95f, 0.86f, 0.52f));
-
-            // 3. 环绕原点的 8 根上古石碑祭坛圈（出生即具史诗仪式感）
-            var altarRoot = new GameObject("JianMuAltarRing");
-            for (int i = 0; i < 8; i++)
-            {
-                float rad = i * Mathf.PI * 0.25f;
-                float px = Mathf.Cos(rad) * 14f;
-                float pz = Mathf.Sin(rad) * 14f;
-                float py = _generator.GetHeight(px, pz);
-
-                var pillar = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                pillar.name = $"AltarStele_{i + 1}";
-                pillar.transform.SetParent(altarRoot.transform, false);
-                pillar.transform.position = new Vector3(px, py + 2.4f, pz);
-                pillar.transform.rotation = Quaternion.Euler(0f, -i * 45f, 0f);
-                pillar.transform.localScale = new Vector3(1.1f, 5.2f, 2.2f);
-                if (stoneMat != null) pillar.GetComponent<Renderer>().sharedMaterial = stoneMat;
-            }
         }
 
         private void CreatePlayer(Vector3 spawnPos)
@@ -310,7 +291,9 @@ namespace ShanHai.UnityRuntime
             _mainCam.nearClipPlane = .075f;
             _mainCam.farClipPlane = 6000f;
             _mainCam.backgroundColor = RenderSettings.fogColor;
-            _mainCam.clearFlags = CameraClearFlags.SolidColor;
+            _mainCam.fieldOfView = 54f;
+            _mainCam.clearFlags = CameraClearFlags.Skybox;
+            _mainCam.allowMSAA = true;
         }
 
         private static Material CreateMaterialOrFallback(string shaderName, Color fallbackColor)

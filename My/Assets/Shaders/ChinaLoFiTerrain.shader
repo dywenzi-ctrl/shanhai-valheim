@@ -3,14 +3,14 @@ Shader "ShanHai/ChinaLoFiTerrain"
     Properties
     {
         [HideInInspector] _NearCutoff ("近景留空半径", Float) = 0
-        _GrassColor ("R - 青绿草苔主色", Color) = (0.38, 0.58, 0.34, 1)
+        _GrassColor ("R - 青绿草苔主色", Color) = (0.41, 0.57, 0.275, 1)
         _DirtColor  ("G - 幽林泥壤主色", Color) = (0.36, 0.29, 0.21, 1)
         _RockColor  ("B - 丹石雪岩主色", Color) = (0.44, 0.45, 0.48, 1)
         _SandColor  ("A - 溪岸细沙主色", Color) = (0.76, 0.70, 0.52, 1)
         _SnowHeight ("昆仑积雪起始海拔 (m)", Float) = 60.0
         _SnowColor  ("昆仑白雪主色", Color) = (0.89, 0.93, 0.96, 1)
         _TexelScale ("Lo-Fi 像素块密度 (每米像素格)", Float) = 4.0
-        _NormalNoiseStrength ("高频像素法线扰动强度", Range(0, 0.6)) = 0.24
+        _NormalNoiseStrength ("高频像素法线扰动强度", Range(0, 0.6)) = 0.115
         _Smoothness ("湿润高光平滑度", Range(0.05, 0.85)) = 0.28
     }
 
@@ -98,7 +98,14 @@ Shader "ShanHai/ChinaLoFiTerrain"
                 half sumW = max(w.r + w.g + w.b + w.a, 0.0001h);
                 w /= sumW;
 
-                half3 albedo = _GrassColor.rgb * w.r
+                float2 cell = i.worldPos.xz * .27;
+                float2 t = smoothstep(0, 1, frac(cell));
+                float3 lattice = float3(floor(cell), 0);
+                float patchTone = lerp(
+                    lerp(Hash31(lattice), Hash31(lattice + float3(1,0,0)), t.x),
+                    lerp(Hash31(lattice+float3(0,1,0)), Hash31(lattice+float3(1,1,0)), t.x), t.y);
+                half3 moss = _GrassColor.rgb * lerp(half3(.57,.77,.83),half3(1.55,1.23,.82),patchTone);
+                half3 albedo = moss * w.r
                              + _DirtColor.rgb  * w.g
                              + _RockColor.rgb  * w.b
                              + _SandColor.rgb  * w.a;

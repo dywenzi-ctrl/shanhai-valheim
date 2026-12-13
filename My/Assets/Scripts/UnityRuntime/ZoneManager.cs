@@ -27,6 +27,8 @@ namespace ShanHai.UnityRuntime
         public Material BambooPropMaterial;
         public Material RockPropMaterial;
         public System.Action<GameObject, bool> DecorateTree;
+        public System.Action<GameObject> DecorateRock;
+        public System.Func<Vector3,bool> KeepClearOfGrass;
         public System.Action<ItemAmount, Vector3> OnHarvest;
         public System.Action<Vector3, float> OnGroundChanged;
 
@@ -120,6 +122,9 @@ namespace ShanHai.UnityRuntime
                 SpawnZoneVegetation(data);
                 uploaded++;
             }
+            Vector3 eye = PlayerTarget.position;
+            foreach (var pair in _activeChunks)
+                pair.Value.UpdateMeadow(eye, KeepClearOfGrass);
         }
 
         public void ForceRefreshAroundPlayer()
@@ -291,6 +296,7 @@ namespace ShanHai.UnityRuntime
                     rock.transform.position = new Vector3(wx, wy + s * 0.25f, wz);
                     rock.transform.localScale = new Vector3(s * 1.2f, s * 0.75f, s);
                     if (RockPropMaterial != null) rock.GetComponent<Renderer>().sharedMaterial = RockPropMaterial;
+                    DecorateRock?.Invoke(rock);
                     rock.AddComponent<MineableRock>().OnDepleted = () =>
                     {
                         Harvest(harvestKey, new ItemAmount(ItemId.Stone, 5), ground);

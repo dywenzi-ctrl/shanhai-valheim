@@ -12,9 +12,12 @@ namespace ShanHai.UnityRuntime
     internal sealed class LodgeView : MonoBehaviour
     {
         private readonly Dictionary<string, Transform> _models = new Dictionary<string, Transform>();
+        private readonly Dictionary<string, Transform> _templates = new Dictionary<string, Transform>();
         private Material _paint;
+
         private Transform _pine;
         private Transform _bamboo;
+        private Transform _mineral;
         private Transform _bird;
         private Transform _leftWing;
         private Transform _rightWing;
@@ -55,8 +58,31 @@ namespace ShanHai.UnityRuntime
         {
             Available = SelectSite(save, record, generator);
             LoadParts();
+            foreach (string name in _models.Keys)
+            {
+                if (!name.StartsWith("Stock") && !name.StartsWith("Piece_")) continue;
+                Transform template = Pivot(name, transform, Vector3.zero);
+                template.gameObject.SetActive(false);
+                _templates.Add(name, template);
+            }
+            Transform tree = Pivot("JianMu", null, new Vector3(0,generator.GetHeight(0,0),0));
+            tree.localScale = new Vector3(.86f,.63f,.86f);
+            Box(tree, new Vector3(0,4.8f,0), new Vector3(2.56f,9.6f,2.56f));
+            Transform stele = Pivot("Stele", transform, Vector3.zero);
+            stele.gameObject.SetActive(false);
+            for (int i = 0; i < 8; i++)
+            {
+                float angle = i * 45;
+                Vector3 position = Quaternion.Euler(0,-angle,0) * Vector3.right * 14;
+                position.y = generator.GetHeight(position.x, position.z);
+                Transform pillar = Instantiate(stele, position, Quaternion.Euler(0, -angle, 0));
+                Box(pillar, Vector3.up * 2.4f, new Vector3(1.1f,5.2f,2.2f));
+                pillar.gameObject.SetActive(true);
+            }
             _pine = Pivot("Pine", transform, Vector3.zero);
             _bamboo = Pivot("Bamboo", transform, Vector3.zero);
+            _mineral = Pivot("Mineral",transform,Vector3.zero);
+            _mineral.gameObject.SetActive(false);
             _pine.gameObject.SetActive(false);
             _bamboo.gameObject.SetActive(false);
             _traveller = Pivot("Traveller", player, Vector3.down);
@@ -66,6 +92,9 @@ namespace ShanHai.UnityRuntime
             foreach (string part in new[] { "Hall", "Grove", "Basin", "Tiles", "Screens", "Lotus", "Lanterns" })
                 Pivot(part, transform, Vector3.zero);
 
+            var petals = new GameObject("落英");
+            petals.transform.SetParent(transform, false);
+            petals.AddComponent<Meadow>().Petals();
             _bird = Pivot("Bird", transform, Vector3.zero);
             _leftWing = Pivot("BirdLeft", _bird, Vector3.left * .09f);
             _rightWing = Pivot("BirdRight", _bird, Vector3.right * .09f);
@@ -149,9 +178,19 @@ namespace ShanHai.UnityRuntime
             float scale = 1f / north.magnitude;
             rig.localScale = Vector3.one * scale;
             _paint = new Material(Resources.Load<Shader>("ShanHai/LodgePigment"));
+            var pattern = Resources.Load<Texture2D>("ShanHai/WoodStoneGlaze");
+            pattern.filterMode = FilterMode.Point;
+            pattern.wrapMode = TextureWrapMode.Repeat;
+            _paint.SetTexture("_DetailTex", pattern);
             foreach (MeshRenderer renderer in source.GetComponentsInChildren<MeshRenderer>(true))
             {
                 renderer.sharedMaterial = _paint;
+                if (renderer.name == "Grove" || renderer.name == "Bamboo" || renderer.name == "Pine" || renderer.name == "JianMu")
+                {
+                    var wind = new MaterialPropertyBlock();
+                    wind.SetFloat("_Wind", 1);
+                    renderer.SetPropertyBlock(wind);
+                }
                 _models.Add(renderer.name, renderer.transform);
             }
             // 保留导入时的旋转。镜像在模型库外层处理，避免与 FBX 的轴转换互换。
@@ -174,6 +213,15 @@ namespace ShanHai.UnityRuntime
             pivot.SetParent(parent, false);
             pivot.localPosition = offset;
             return pivot;
+        }
+
+        public GameObject Model(string name, Transform parent)
+        {
+            Transform instance = Instantiate(_templates[name], parent, false);
+            instance.localPosition = Vector3.zero;
+            instance.localRotation = Quaternion.identity;
+            instance.gameObject.SetActive(true);
+            return instance.gameObject;
         }
 
         private void Colliders()
@@ -221,7 +269,9 @@ namespace ShanHai.UnityRuntime
             }
             if (item == ItemId.Stone)
             {
-                Transform prop = Pivot(model, transform, new Vector3(x,0,z));
+                Transform prop = Instantiate(_mineral,transform,false);
+                prop.localPosition = new Vector3(x,0,z);
+                prop.gameObject.SetActive(true);
                 Box(prop, new Vector3(0,.44f,0), new Vector3(1.6f,1,1.6f));
                 prop.gameObject.AddComponent<MineableRock>().OnDepleted = Harvest;
                 return;
@@ -266,12 +316,23 @@ namespace ShanHai.UnityRuntime
             _light.enabled = stage == LodgeStage.Home;
         }
 
+        public void DecorateRock(GameObject rock)
+        {
+            Transform model = Instantiate(_mineral,rock.transform,false);
+            model.localPosition = Vector3.down * .21f;
+            model.localScale = new Vector3(.59f,.79f,.61f);
+            model.localRotation = Quaternion.Euler(0, rock.transform.position.x*29, 0);
+            rock.GetComponent<Renderer>().enabled = false;
+            model.gameObject.SetActive(true);
+        }
+
         public void DecorateTree(GameObject tree, bool bamboo)
         {
             Transform model = Instantiate(bamboo ? _bamboo : _pine, tree.transform, false);
             Vector3 size = tree.transform.localScale;
             float scale = size.y * 2 / (bamboo ? 4.78f : 4.25f);
             model.localPosition = Vector3.down;
+            model.localRotation = Quaternion.Euler(0,tree.transform.position.z * 47,0);
             model.localScale = new Vector3(scale / size.x, scale / size.y, scale / size.z);
             tree.GetComponent<Renderer>().enabled = false;
             model.gameObject.SetActive(true);
@@ -284,12 +345,14 @@ namespace ShanHai.UnityRuntime
             float swing = Mathf.Sin(_stride) * 29 * walk;
             _leftLeg.localRotation = Quaternion.Euler(swing,0,0);
             _rightLeg.localRotation = Quaternion.Euler(-swing,0,0);
-            _traveller.localPosition = Vector3.down * (1 - .044f*walk*Mathf.Abs(Mathf.Sin(_stride)));
+            _traveller.localPosition = Vector3.down * (1 - .044f*walk*Mathf.Abs(Mathf.Sin(_stride)) - .009f*Mathf.Sin(Time.time*2.4f));
+            _traveller.localRotation = Quaternion.Euler(walk * 6, 4 * walk * Mathf.Sin(_stride), swing * .064f);
             if (!Available) return;
             float t = Time.time;
             float phase = t * .65f;
             Vector3 target = home ? new Vector3(0,2.16f,-1.6f) : new Vector3(0,2.23f,-3.25f);
-            _bird.localPosition = target + new Vector3(Mathf.Sin(phase)*.84f, Mathf.Sin(t*2)*.13f, Mathf.Cos(phase)*.36f);
+            _bird.localPosition = target + new Vector3(Mathf.Sin(phase)*1.15f, Mathf.Sin(t*2)*.16f, Mathf.Cos(phase)*.52f);
+            _bird.localRotation = Quaternion.Euler(5*Mathf.Sin(t*3),-40*Mathf.Cos(phase),12*Mathf.Sin(phase));
             float flap = Mathf.Sin(t*12) * 33;
             _leftWing.localRotation = Quaternion.Euler(0,0,flap);
             _rightWing.localRotation = Quaternion.Euler(0,0,-flap);

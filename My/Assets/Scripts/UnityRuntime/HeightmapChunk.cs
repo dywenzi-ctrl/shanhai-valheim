@@ -18,6 +18,8 @@ namespace ShanHai.UnityRuntime
         private MeshRenderer _meshRenderer;
         private MeshCollider _meshCollider;
         private Mesh _mesh;
+        private Meadow _meadow;
+        private bool _grassDirty;
 
         private readonly Vector3[] _vertices = new Vector3[TerrainDelta.TotalVertices];
         private readonly Color[] _colors = new Color[TerrainDelta.TotalVertices];
@@ -93,6 +95,29 @@ namespace ShanHai.UnityRuntime
             // 刷新物理碰撞（重新赋值以通知 PhysX 更新）
             _meshCollider.sharedMesh = null;
             _meshCollider.sharedMesh = _mesh;
+            _grassDirty = true;
+        }
+
+        // 着色器在镜头 38 米外收起草叶，额外预留肩后相机距离。远处区块无需生成草网格。
+        internal void UpdateMeadow(Vector3 eye, System.Func<Vector3,bool> keepClear)
+        {
+            float x = Mathf.Max(0,Mathf.Abs(eye.x-Data.OriginX-32)-32);
+            float z = Mathf.Max(0,Mathf.Abs(eye.z-Data.OriginZ-32)-32);
+            if (x*x+z*z > 48*48)
+            {
+                if (_meadow != null && _meadow.gameObject.activeSelf) _meadow.gameObject.SetActive(false);
+                return;
+            }
+            if (_meadow == null)
+            {
+                var grass = new GameObject("草甸");
+                grass.transform.SetParent(transform, false);
+                _meadow = grass.AddComponent<Meadow>();
+            }
+            if (!_meadow.gameObject.activeSelf) _meadow.gameObject.SetActive(true);
+            if (!_grassDirty) return;
+            _meadow.Plant(Data,keepClear);
+            _grassDirty = false;
         }
 
         private static void EnsureSharedTriangles()
