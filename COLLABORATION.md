@@ -15,7 +15,7 @@
 | **`My/Assets/Scripts/UnityRuntime/`** | Unity 6 3D 运行时、流式区块池、物理交互与表现层。 |
 | **`My/Assets/Shaders/`** | 原生 **Built-in 管线** CG/HLSL 着色器（Lo-Fi HD 青绿山水、古建/植被风场、东海波光水面）。注意不要误写依赖 URP 包的 `#include`。 |
 | **`Tools/`** | 独立 `.NET 9` 自动化测试套件与 20km 世界地图可视化生成器（直接通过源码链接编译 `My/Assets/Scripts/Core/`）。 |
-| **`docs/`** | 完整立项规格书（[GDD_山海遗梦_立项规格书.md](docs/GDD_山海遗梦_立项规格书.md)）、Valheim 深度技术复盘与 20km 地图预览。 |
+| **`docs/`** | 完整立项规格书（[GDD_山海遗梦_立项规格书.md](docs/GDD_山海遗梦_立项规格书.md)）、Valheim 深度技术复盘、[Valheim_实机打包架构对标升级方案.md](docs/Valheim_实机打包架构对标升级方案.md) 与 20km 地图预览。 |
 
 > 注意：本地历史遗留的 `My project/` 与 `UnityProject/` 已被 `.gitignore` 忽略，请勿使用或重新提交。
 
@@ -43,12 +43,13 @@ dotnet run --project Tools\ShanHai.WorldPreview\ShanHai.WorldPreview.csproj -c R
   * 修复贴墙 Bug 的 17 射线庇护（`CoverSystem`）、轻量物理排烟（`SmokePuff`）、多米诺倒树（`TreeBase`/`TreeLog`）；
   * Built-in Lo-Fi HD 三平面地形/古建/水面 Shader 与一键试玩启动器（`BootstrapDemoScene`）。
 
-* **M2（下一步核心协同目标 🚧）**：建议按模块并行拆分，避免修改同一文件产生合并冲突：
-  1. **建造操作与吸附模块**（`My/Assets/Scripts/UnityRuntime/Building/`）：建造锤模式、32 件中式古建构件定义、Snap Point 精准吸附预览、实时接入 `WearNTearSolver` 蓝/绿/黄/橙/红着色与崩塌掉落。
-  2. **采集与背包库存模块**（`My/Assets/Scripts/Core/Inventory/` + `UnityRuntime/UI/`）：砍树/挖矿掉落拾取、物品栏与负重、首次拾取解锁配方提示、工作台制作与升级。
-  3. **低模资产与程序化建模脚本**（`Tools/BlenderScripts/`）：Blender `bpy` Python 脚本按精确 `2.0m` 模数批量生成中式竹柱、木地台、墙体、格栅窗、微曲青瓦坡顶、独立飞檐翘角、青砖台基与石阶 `.fbx/.glb`。
+* **M2（已完成核心实现与 Unity 6 实机编译验收 ✅，位于 `feat/m2-survival-building`）**：
+  * 核心测试 **14/14 全部通过**，Unity 6 (`6000.6.12f1`) 无头全量编译 **0 Error / 0 Warning**，全部资产标准 `.meta` 已提交锁定 GUID；
+  * 已交付：精卫归巢驿低模 `Jingwei.fbx` 与修缮剧情/家仓/静养、中式模块化建造（`BuildingSystem` + 接入 `WearNTearSolver` 承重着色与坍塌）、背包负重与工作台制作。
 
-* **M3（后续 ⬜）**：T1 桃源翠野完整循环（三槽中式膳食 UI、安居度静养 Buff、0.25s 弹反战斗控制器、多派系 AI 与赤角山君 Boss 战）。
+* **下一阶段协同目标（氛围质变 + M3 🚧）**：请优先阅读 [docs/Valheim_实机打包架构对标升级方案.md](docs/Valheim_实机打包架构对标升级方案.md)，建议按模块并行推进：
+  1. **Lo-Fi HD 氛围四件套与引擎调优**：开启 Incremental GC (3ms) + Graphics Jobs；原创后处理（SSAO 消漂浮感 + Bloom 灯火晕光 + 按 6 大生态平滑切换 ACES 色调）+ 丁达尔晨光柱（SunShafts）+ 江南烟雨 `_RainWetness` 湿润表面高光 + 建筑静态合批。
+  2. **M3 桃源完整闭环**：三槽中式膳食 UI、体力/0.25s 弹反战斗与受击失衡、多派系野生/山精 AI、T1 妖王（赤角山君）Boss 战。
 
 ---
 
