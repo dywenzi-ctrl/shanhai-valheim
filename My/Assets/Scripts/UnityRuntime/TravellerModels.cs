@@ -93,29 +93,49 @@ namespace ShanHai.UnityRuntime
             public readonly Transform Root;
             public readonly Dictionary<string,Transform> Bones = new Dictionary<string,Transform>();
             private readonly Dictionary<string,Motion> _clips;
+            private readonly bool _isCustomModel;
+            private readonly Transform _customVisual;
+            private readonly Animator _customAnimator;
             private string _action;
             private float _elapsed;
             private float _phase;
             private readonly MaterialPropertyBlock _color = new MaterialPropertyBlock();
-            private readonly List<MeshRenderer> _renderers=new List<MeshRenderer>();
+            private readonly List<Renderer> _renderers=new List<Renderer>();
 
-            internal Figure(Transform root, Dictionary<string,Motion> clips)
+            internal Figure(Transform root, Dictionary<string,Motion> clips, bool isCustomModel = false, Transform customVisual = null, Animator customAnimator = null)
             {
                 Root=root;
                 _clips=clips;
+                _isCustomModel=isCustomModel;
+                _customVisual=customVisual;
+                _customAnimator=customAnimator;
             }
 
-            public void Add(MeshRenderer renderer) => _renderers.Add(renderer);
+            public void Add(Renderer renderer) => _renderers.Add(renderer);
             public void Flash(float power)
             {
                 _color.SetFloat("_Glow",power);
                 foreach(var renderer in _renderers) renderer.SetPropertyBlock(_color);
             }
-            public void Play(string action) { _action=action; _elapsed=0; }
+            public void Play(string action)
+            {
+                _action=action;
+                _elapsed=0;
+                if (_isCustomModel && _customAnimator != null && _customAnimator.runtimeAnimatorController != null)
+                {
+                    if (action == "Strike" || action == "Swing" || action == "Gather") _customAnimator.SetTrigger("Attack");
+                    else if (action == "Hit") _customAnimator.SetTrigger("Hit");
+                }
+            }
             public void Animate(float speed,bool air,bool parry,bool sailing)
             {
                 float dt=Time.deltaTime;
                 _elapsed+=dt;
+                if (_isCustomModel)
+                {
+                    AnimateCustomModel(dt, speed, air, parry, sailing);
+                    return;
+                }
                 if (_action!=null && _elapsed>=_clips[_action].Duration) _action=null;
                 string loop=parry ? "Guard" : air && !sailing ? "Jump" :
                     sailing || speed<.15f ? "Idle" : speed>5.5f ? "Run" : "Walk";
@@ -135,8 +155,51 @@ namespace ShanHai.UnityRuntime
                 }
             }
 
+            private void AnimateCustomModel(float dt, float speed, bool air, bool parry, bool sailing)
+            {
+                if (_action != null && _elapsed >= 0.36f) _action = null;
+                if (_customAnimator != null && _customAnimator.runtimeAnimatorController != null)
+                {
+                    _customAnimator.SetFloat("Speed", speed);
+                    _customAnimator.SetBool("Airborne", air && !sailing);
+                    _customAnimator.SetBool("Guard", parry);
+                    return;
+                }
+                if (_customVisual == null) return;
+                // 未绑骨高清模型兜底动感：呼吸起伏、奔跑踏步颠簸、挥砍突刺与举盾微蹲
+                _phase += dt * (speed > 0.2f ? Mathf.Clamp(speed * 1.9f, 4f, 11f) : 2.1f);
+                float bob = speed > 0.2f && !air && !sailing
+                    ? Mathf.Abs(Mathf.Sin(_phase)) * 0.09f
+                    : Mathf.Sin(_phase) * 0.018f;
+                float lungeZ = _action != null ? Mathf.Sin((_elapsed / 0.36f) * Mathf.PI) * 0.24f : 0f;
+                float pitch = parry ? -6f : (_action != null ? Mathf.Sin((_elapsed / 0.36f) * Mathf.PI) * 14f : Mathf.Clamp(speed * 1.4f, 0f, 10f));
+                float roll = speed > 0.2f && !air && !sailing ? Mathf.Sin(_phase) * 4.5f : 0f;
+
+                float blend = 1f - Mathf.Exp(-dt * 16f);
+                _customVisual.localPosition = Vector3.Lerp(_customVisual.localPosition, new Vector3(0f, bob, lungeZ), blend);
+                _customVisual.localRotation = Quaternion.Slerp(_customVisual.localRotation, Quaternion.Euler(pitch, 0f, roll), blend);
+            }
+
             public void Roam(float time,float pace,float windup=0)
             {
+                if (_isCustomModel)
+                {
+                    if (_customAnimator != null && _customAnimator.runtimeAnimatorController != null)
+                    {
+                        _customAnimator.SetFloat("Speed", pace * 4f);
+                        _customAnimator.SetFloat("Windup", windup);
+                        return;
+                    }
+                    if (_customVisual != null)
+                    {
+                        float hop = Mathf.Abs(Mathf.Sin(time * 7.2f)) * pace * 0.11f;
+                        float pitch = -windup * 16f + Mathf.Sin(time * 7.2f) * pace * 5f;
+                        float sway = Mathf.Sin(time * 3.6f) * pace * 5f;
+                        _customVisual.localPosition = new Vector3(0f, hop + windup * 0.12f, 0f);
+                        _customVisual.localRotation = Quaternion.Euler(pitch, 0f, sway);
+                    }
+                    return;
+                }
                 float beat=Mathf.Sin(time*6.7f)*pace;
                 if(Bones.TryGetValue("head",out Transform head))
                     head.localRotation=Quaternion.Euler(Mathf.Sin(time*3)*6-windup*31,Mathf.Sin(time)*11,0);
@@ -158,6 +221,14 @@ namespace ShanHai.UnityRuntime
         {
             Transform root=new GameObject(name).transform;
             root.SetParent(parent,false);
+
+            // 优先热插拔检测：若存在 Resources/ShanHai/CustomModels/{name}（.fbx / .obj / .glb / .prefab），自动替代方块木偶模型
+            GameObject customPrefab = Resources.Load<GameObject>($"ShanHai/CustomModels/{name}");
+            if (customPrefab != null)
+            {
+                return SpawnCustomModel(name, root, customPrefab);
+            }
+
             var actor=new Figure(root,_motions);
             foreach(var part in _library[name])
             {
@@ -172,6 +243,57 @@ namespace ShanHai.UnityRuntime
                 actor.Add(renderer);
             }
             return actor;
+        }
+
+        private Figure SpawnCustomModel(string name, Transform root, GameObject prefab)
+        {
+            var holder = new GameObject("CustomVisual").transform;
+            holder.SetParent(root, false);
+
+            GameObject instance = Object.Instantiate(prefab, holder, false);
+            instance.name = name + "_HD";
+
+            // 自动清理导入模型可能附带的冗余物理碰撞体，避免干扰 CharacterController 与 CapsuleCollider
+            foreach (var col in instance.GetComponentsInChildren<Collider>(true))
+                Object.Destroy(col);
+
+            // 自动测量包围盒，按角色类别标准化现实身高并将脚底对齐 y = 0
+            Renderer[] renderers = instance.GetComponentsInChildren<Renderer>(true);
+            if (renderers.Length > 0)
+            {
+                Bounds b = renderers[0].bounds;
+                for (int i = 1; i < renderers.Length; i++) b.Encapsulate(renderers[i].bounds);
+                float h = b.size.y;
+                float targetHeight = GetExpectedModelHeight(name);
+                if (h > 0.05f && targetHeight > 0f)
+                {
+                    Vector3 centerLocal = root.InverseTransformPoint(b.center);
+                    float bottomLocal = root.InverseTransformPoint(b.min).y;
+                    float scale = targetHeight / h;
+                    instance.transform.localScale *= scale;
+                    instance.transform.localPosition = new Vector3(
+                        -centerLocal.x * scale,
+                        -bottomLocal * scale,
+                        -centerLocal.z * scale);
+                }
+            }
+
+            var animator = instance.GetComponentInChildren<Animator>();
+            var actor = new Figure(root, _motions, isCustomModel: true, customVisual: holder, customAnimator: animator);
+            actor.Bones["root"] = holder;
+            foreach (var r in renderers) actor.Add(r);
+            return actor;
+        }
+
+        private static float GetExpectedModelHeight(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return 1.75f;
+            if (name.StartsWith("M") || name.StartsWith("F")) return 1.78f; // 巡荒者主角
+            if (name == "Beast7") return 1.45f;                             // 桃源白鹿
+            if (name == "Beast9") return 1.90f;                             // 幽林山精
+            if (name.StartsWith("Beast")) return 3.20f;                     // 七域山海神兽 Boss
+            if (name.StartsWith("Ship")) return 2.40f;                      // 东海舟船
+            return 0f;
         }
         public void Dispose()
         {
