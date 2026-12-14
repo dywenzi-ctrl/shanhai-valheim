@@ -281,7 +281,25 @@ namespace ShanHai.UnityRuntime
             var animator = instance.GetComponentInChildren<Animator>();
             var actor = new Figure(root, _motions, isCustomModel: true, customVisual: holder, customAnimator: animator);
             actor.Bones["root"] = holder;
-            foreach (var r in renderers) actor.Add(r);
+
+            // 自动确保漫反射贴图正确绑定（防止 .obj 导入材质丢贴图或塑料反光），并保留复古像素清晰感
+            Texture2D fallbackAlbedo = Resources.Load<Texture2D>($"ShanHai/CustomModels/{name}_albedo");
+            if (fallbackAlbedo != null) fallbackAlbedo.filterMode = FilterMode.Point;
+            foreach (var r in renderers)
+            {
+                foreach (var mat in r.materials)
+                {
+                    if (mat == null) continue;
+                    if (fallbackAlbedo != null && mat.mainTexture == null)
+                        mat.mainTexture = fallbackAlbedo;
+                    else if (mat.mainTexture != null)
+                        mat.mainTexture.filterMode = FilterMode.Point;
+                    if (mat.HasProperty("_Glossiness")) mat.SetFloat("_Glossiness", 0.16f);
+                    if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", 0.16f);
+                    if (mat.HasProperty("_Metallic")) mat.SetFloat("_Metallic", 0.0f);
+                }
+                actor.Add(r);
+            }
             return actor;
         }
 

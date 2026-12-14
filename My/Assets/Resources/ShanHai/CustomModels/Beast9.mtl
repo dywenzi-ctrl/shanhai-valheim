@@ -1,0 +1,7 @@
+# ShanHai Lo-Fi HD Material (Matte Hand-Painted)
+newmtl material_0
+Ka 0.25 0.25 0.25
+Kd 1.00 1.00 1.00
+Ks 0.06 0.06 0.06
+Ns 12.0
+map_Kd Beast9_albedo.png
