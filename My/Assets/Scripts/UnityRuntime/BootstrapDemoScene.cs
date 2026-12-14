@@ -32,6 +32,8 @@ namespace ShanHai.UnityRuntime
         private SurvivalDemo _survival;
         private CombatActor _playerActor;
         private WildSpawner _wildSpawner;
+        private Transform _oceanTransform;
+        private const float OceanSnapStep = 6f;
 
         private float _yaw;
         private float _pitch = 7.5f;
@@ -60,8 +62,9 @@ namespace ShanHai.UnityRuntime
             // 2. 配置青绿山水大气雾效与动态主光源
             SetupAtmosphereAndLighting();
 
-            // 3. 动态创建 Lo-Fi HD 国风材质（原生适配 Built-in 管线，零粉红兜底）
+            // 3. 动态创建 Lo-Fi HD 国风材质（原生适配 Built-in 管线，零粉红兜底）并绑定无缝地表纹理与法线图
             Material terrainMat = CreateMaterialOrFallback("ShanHai/ChinaLoFiTerrain", new Color(0.42f, 0.58f, 0.36f));
+            BindTerrainTextures(terrainMat);
             Material bambooMat = CreateMaterialOrFallback("ShanHai/ChinaLoFiProp", new Color(0.24f, 0.48f, 0.22f));
             if (bambooMat.HasProperty("_WindStrength")) bambooMat.SetFloat("_WindStrength", 0.22f);
             Material rockMat = CreateMaterialOrFallback("ShanHai/ChinaLoFiProp", new Color(0.45f, 0.47f, 0.50f));
@@ -107,8 +110,16 @@ namespace ShanHai.UnityRuntime
             _playerActor.ParryMultiplier = 1.5f;
             _playerActor.OnHitReceived += (res, attacker) =>
             {
-                if (res.FinalHealthLoss > 0f) _survival.Wound();
-                if (res.Parried) _survival.Notify($"完美弹反！震晕{attacker?.DisplayName ?? "敌方"}（2倍易伤）");
+                if (res.FinalHealthLoss > 0f)
+                {
+                    _survival.Wound();
+                    ImpactVfx.SpawnHitSparks(_player.position + Vector3.up * 1.1f, -_player.forward, isCrit: false);
+                }
+                if (res.Parried)
+                {
+                    ImpactVfx.SpawnParryRing(_player.position);
+                    _survival.Notify($"完美弹反！震晕{attacker?.DisplayName ?? "敌方"}（2倍易伤）");
+                }
                 else if (res.FinalHealthLoss > 0f) _survival.Notify($"受创 -{res.FinalHealthLoss:F0} 气血（剩余 {_playerActor.Health:F0}/{_playerActor.MaxHealth:F0}）");
             };
             _playerActor.OnDied += _ =>
@@ -265,6 +276,14 @@ namespace ShanHai.UnityRuntime
             _mainCam.transform.LookAt(focus);
             _survival.ShowPlayer(_cameraDistance > .85f);
 
+            // 动态海面按 6m 均匀内格步长吸附跟随玩家，保证 3D 海浪顶点逐点重合零闪烁
+            if (_oceanTransform != null)
+            {
+                float snapX = Mathf.Floor(_player.position.x / OceanSnapStep) * OceanSnapStep;
+                float snapZ = Mathf.Floor(_player.position.z / OceanSnapStep) * OceanSnapStep;
+                _oceanTransform.position = new Vector3(snapX, WorldGenerator.SeaLevel, snapZ);
+            }
+
             // 极速冲刺跨未加载区块边缘时的安全防掉穿托底
             float safeFloor = _generator.GetHeight(_player.position.x, _player.position.z) - 8.5f;
             if (_player.position.y < safeFloor)
@@ -299,6 +318,7 @@ namespace ShanHai.UnityRuntime
                     var slash = HitData.CreateMeleeSlash(22f + _survival.GearBonus, WorldFaction.Player, 4.5f);
                     bool wasStaggered = targetActor.IsStaggered;
                     HitResolution res = targetActor.ReceiveHit(in slash, _playerActor);
+                    ImpactVfx.SpawnHitSparks(hit.point, hit.normal, isCrit: wasStaggered || res.TargetStaggered);
                     WildCreatureAI.BroadcastNoise(hit.point, 18f, _playerActor);
                     if (!targetActor.IsDead)
                     {
@@ -311,6 +331,7 @@ namespace ShanHai.UnityRuntime
                 if (tree != null)
                 {
                     _survival.Gather();
+                    ImpactVfx.SpawnWoodChips(hit.point, hit.normal);
                     var chop = HitData.CreateChop(_survival.Woodsman ? 65f : 35f, 0);
                     tree.ApplyDamage(chop.Damage.Chop, ray.direction);
                     WildCreatureAI.BroadcastNoise(hit.point, 20f, _playerActor);
@@ -321,6 +342,7 @@ namespace ShanHai.UnityRuntime
                 if (rock != null)
                 {
                     _survival.Gather();
+                    ImpactVfx.SpawnRockSparks(hit.point, hit.normal);
                     WildCreatureAI.BroadcastNoise(hit.point, 22f, _playerActor);
                     _survival.Notify((rock.Hit() || (_survival.Woodsman && rock.Hit())) ? "岩块破碎，靠近石料按 G 拾取" : "再敲一次即可破岩");
                     return;
@@ -330,6 +352,7 @@ namespace ShanHai.UnityRuntime
             if (paveKey)
             {
                 _zoneManager.ModifyTerrainAt(hit.point, 3f, 0f, TerrainDelta.PaintType.StonePaved);
+                ImpactVfx.SpawnDustPuff(hit.point);
                 _survival.Notify("已铺青石路");
                 return;
             }
@@ -339,6 +362,7 @@ namespace ShanHai.UnityRuntime
                 return;
             }
             _zoneManager.ModifyTerrainAt(hit.point, 3.2f, leftClick ? -1.5f : 1.5f);
+            ImpactVfx.SpawnDustPuff(hit.point);
             _survival.Notify(leftClick ? "已挖低地面" : "已抬高地基");
         }
 
@@ -377,15 +401,81 @@ namespace ShanHai.UnityRuntime
 
         private void CreateOcean()
         {
-            // 1. 覆盖 20km 的东海沧溟动态海平面（y = 0）
-            var ocean = GameObject.CreatePrimitive(PrimitiveType.Quad);
-            ocean.name = "EastSea_WaterPlane";
-            Destroy(ocean.GetComponent<Collider>());
-            ocean.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
+            // 单层无缝自适应细分海面：内圈 80×80 均匀 6m 网格（±240m 承载丝滑 3D 海浪），外圈 6 环指数延展至 12km（零透明叠层接缝）
+            var ocean = new GameObject("EastSea_WaterPlane");
             ocean.transform.position = new Vector3(0f, WorldGenerator.SeaLevel, 0f);
-            ocean.transform.localScale = new Vector3(22000f, 22000f, 1f);
-            ocean.GetComponent<Renderer>().sharedMaterial = CreateMaterialOrFallback("ShanHai/ChinaLoFiWater", new Color(0.11f, 0.34f, 0.42f));
+            var mf = ocean.AddComponent<MeshFilter>();
+            var mr = ocean.AddComponent<MeshRenderer>();
+            mf.sharedMesh = BuildAdaptiveOceanMesh();
+            mr.sharedMaterial = CreateMaterialOrFallback("ShanHai/ChinaLoFiWater", new Color(0.11f, 0.34f, 0.42f));
+            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            mr.receiveShadows = false;
+            _oceanTransform = ocean.transform;
+        }
 
+        private static Mesh BuildAdaptiveOceanMesh()
+        {
+            const int innerHalf = 40; // 内圈 80×80 格，每格 6m，覆盖 [-240m, +240m]
+            float[] outerRings = { 340f, 560f, 1050f, 2200f, 5200f, 12000f };
+            int outerCount = outerRings.Length;
+            int totalAxis = innerHalf * 2 + 1 + outerCount * 2;
+            float[] coords = new float[totalAxis];
+
+            int cursor = 0;
+            for (int i = outerCount - 1; i >= 0; i--) coords[cursor++] = -outerRings[i];
+            for (int i = -innerHalf; i <= innerHalf; i++) coords[cursor++] = i * OceanSnapStep;
+            for (int i = 0; i < outerCount; i++) coords[cursor++] = outerRings[i];
+
+            var verts = new Vector3[totalAxis * totalAxis];
+            var tris = new int[(totalAxis - 1) * (totalAxis - 1) * 6];
+            for (int z = 0; z < totalAxis; z++)
+                for (int x = 0; x < totalAxis; x++)
+                    verts[z * totalAxis + x] = new Vector3(coords[x], 0f, coords[z]);
+
+            int t = 0;
+            for (int z = 0; z < totalAxis - 1; z++)
+            {
+                for (int x = 0; x < totalAxis - 1; x++)
+                {
+                    int i00 = z * totalAxis + x;
+                    int i10 = i00 + 1;
+                    int i01 = i00 + totalAxis;
+                    int i11 = i01 + 1;
+                    tris[t++] = i00; tris[t++] = i01; tris[t++] = i11;
+                    tris[t++] = i00; tris[t++] = i11; tris[t++] = i10;
+                }
+            }
+
+            var mesh = new Mesh { name = "EastSea_AdaptiveWaveMesh" };
+            mesh.vertices = verts;
+            mesh.triangles = tris;
+            mesh.RecalculateNormals();
+            mesh.bounds = new Bounds(Vector3.zero, new Vector3(24000f, 20f, 24000f));
+            return mesh;
+        }
+
+        private static void BindTerrainTextures(Material terrainMat)
+        {
+            if (terrainMat == null || !terrainMat.HasProperty("_UseTextures")) return;
+            Texture2D grass = Resources.Load<Texture2D>("ShanHai/Textures/TerrainGrass");
+            Texture2D grassN = Resources.Load<Texture2D>("ShanHai/Textures/TerrainGrass_N");
+            Texture2D dirt = Resources.Load<Texture2D>("ShanHai/Textures/TerrainDirt");
+            Texture2D dirtN = Resources.Load<Texture2D>("ShanHai/Textures/TerrainDirt_N");
+            Texture2D rock = Resources.Load<Texture2D>("ShanHai/Textures/TerrainRock");
+            Texture2D rockN = Resources.Load<Texture2D>("ShanHai/Textures/TerrainRock_N");
+            Texture2D sand = Resources.Load<Texture2D>("ShanHai/Textures/TerrainSand");
+            Texture2D sandN = Resources.Load<Texture2D>("ShanHai/Textures/TerrainSand_N");
+
+            if (grass == null || dirt == null || rock == null || sand == null) return;
+            terrainMat.SetTexture("_GrassTex", grass);
+            if (grassN != null) terrainMat.SetTexture("_GrassNorm", grassN);
+            terrainMat.SetTexture("_DirtTex", dirt);
+            if (dirtN != null) terrainMat.SetTexture("_DirtNorm", dirtN);
+            terrainMat.SetTexture("_RockTex", rock);
+            if (rockN != null) terrainMat.SetTexture("_RockNorm", rockN);
+            terrainMat.SetTexture("_SandTex", sand);
+            if (sandN != null) terrainMat.SetTexture("_SandNorm", sandN);
+            terrainMat.SetFloat("_UseTextures", 1f);
         }
 
         private void CreatePlayer(Vector3 spawnPos)
@@ -412,6 +502,7 @@ namespace ShanHai.UnityRuntime
             _mainCam.fieldOfView = 54f;
             _mainCam.clearFlags = CameraClearFlags.Skybox;
             _mainCam.allowMSAA = true;
+            _mainCam.depthTextureMode |= DepthTextureMode.Depth;
         }
 
         private static Material CreateMaterialOrFallback(string shaderName, Color fallbackColor)
